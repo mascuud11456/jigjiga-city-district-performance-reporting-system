@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      JCA_TESTING: "1"
+      POSTGRES_HOST: localhost
+      POSTGRES_USER: jca_app
+      POSTGRES_PASSWORD: devpass
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: System libraries (WeasyPrint, Ethiopic fonts)
+        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-noto-core
+      - name: Application role (no superuser, no BYPASSRLS – RLS must apply)
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c \
+            "CREATE ROLE jca_app LOGIN PASSWORD 'devpass' CREATEDB NOSUPERUSER NOBYPASSRLS"
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - name: Tests
+        working-directory: backend
+        run: python manage.py test tests
+      - name: Dependency audit
+        run: pip-audit -r backend/requirements.txt
+      - name: Static security analysis
+        run: bandit -q -r backend/apps -x backend/apps/*/migrations -ll
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high

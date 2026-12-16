@@ -1,0 +1,10 @@
+{
+  "name": "JCA-DPRS – Jigjiga City Administration",
+  "short_name": "JCA-DPRS",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0e3d7e",
+  "lang": "so",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

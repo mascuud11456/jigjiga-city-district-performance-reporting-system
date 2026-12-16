@@ -1,0 +1,10 @@
+# Backup schedule (container TZ = Africa/Addis_Ababa / EAT)
+SHELL=/bin/bash
+# daily incremental (Mon-Sat), kept 30 days
+15 0 * * 1-6 root . /etc/jca-backup.env && /usr/local/bin/backup.sh daily   >> /proc/1/fd/1 2>&1
+# weekly full (Sunday), kept 12 weeks
+15 0 * * 0   root . /etc/jca-backup.env && /usr/local/bin/backup.sh weekly  >> /proc/1/fd/1 2>&1
+# monthly logical dump (1st), kept 12 months
+45 1 1 * *   root . /etc/jca-backup.env && /usr/local/bin/backup.sh monthly >> /proc/1/fd/1 2>&1
+# automated restore test (2nd of each month)
+30 3 2 * *   root . /etc/jca-backup.env && /usr/local/bin/verify-restore.sh  >> /proc/1/fd/1 2>&1

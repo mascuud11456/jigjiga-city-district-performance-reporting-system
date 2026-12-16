@@ -1,0 +1,203 @@
+# JCA-DPRS production stack. Only Nginx publishes ports; every other service sits
+# on the internal network. Secrets come from ./secrets (Docker secrets) and .env –
+# never from the image.
+name: jca-dprs
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "10"}   # container log rotation
+
+x-backend: &backend
+  build: ./backend
+  image: jca-dprs/backend:${APP_VERSION:-latest}
+  env_file: .env
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_SSLMODE: require
+    REDIS_URL: redis://redis:6379/1
+    CELERY_BROKER_URL: redis://redis:6379/0
+    JCA_STORAGE_BACKEND: s3
+    S3_ENDPOINT_URL: http://minio:9000
+    CLAMAV_HOST: clamav
+    JCA_CLAMAV_ENABLED: "true"
+    JCA_DISK_MONITOR_PATHS: /monitor/db,/monitor/objects,/monitor/backups
+  volumes:
+    - pgdata:/monitor/db:ro
+    - miniodata:/monitor/objects:ro
+    - ${BACKUP_HOST_DIR:-./backups}:/monitor/backups:ro
+  depends_on:
+    db: {condition: service_healthy}
+    redis: {condition: service_started}
+    minio: {condition: service_healthy}
+  networks: [internal]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
+
+services:
+  db:
+    image: postgres:${POSTGRES_VERSION:-18}
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf",
+              "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+      TZ: Africa/Addis_Ababa
+    secrets: [pg_superuser_password, pg_app_password, pg_backup_password, pg_tls_cert, pg_tls_key]
+    volumes:
+      - pgdata:/var/lib/postgresql/data          # Docker volume on a LUKS (AES-256) encrypted disk
+      - ./ops/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./ops/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./ops/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      retries: 10
+    networks: [internal]
+    restart: unless-stopped
+    shm_size: 256m
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY}   # SSE-S3 (AES-256) as a second encryption layer
+    volumes: [miniodata:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      retries: 10
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on: {minio: {condition: service_healthy}}
+    env_file: .env
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        mc alias set jca http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        for b in jca-attachments jca-reports jca-archive; do
+          mc mb --ignore-existing jca/$$b && mc encrypt set sse-s3 jca/$$b; done &&
+        mc admin user add jca "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" &&
+        mc admin policy attach jca readwrite --user "$$S3_ACCESS_KEY" || true
+    networks: [internal]
+
+  clamav:
+    image: clamav/clamav:stable
+    networks: [internal]
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    <<: *backend
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+
+  backend:
+    <<: *backend
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
+    healthcheck: {disable: true}
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
+    healthcheck: {disable: true}
+
+  frontend:
+    build: ./frontend
+    image: jca-dprs/frontend:${APP_VERSION:-latest}
+    environment:
+      NODE_ENV: production
+    networks: [internal]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./ops/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+    depends_on: [backend, frontend]
+    networks: [internal, public]
+    restart: unless-stopped
+    logging: *logging
+
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    entrypoint: ["/bin/sh", "-c",
+                 "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    networks: [public]
+    restart: unless-stopped
+
+  backup:
+    build: ./ops/backup
+    env_file: .env
+    environment:
+      PGHOST: db
+      PGUSER: jca_backup
+      PGPASSWORD_FILE: /run/secrets/pg_backup_password
+      PGDATABASE: jca_dprs
+      PGSSLMODE: require
+      RESTORE_PGUSER: postgres
+      RESTORE_PGPASSWORD_FILE: /run/secrets/pg_superuser_password
+      BACKUP_DIR: /backups
+      BACKUP_PASSPHRASE_FILE: /run/secrets/backup_passphrase
+      MC_SOURCE: jca
+    secrets: [backup_passphrase, pg_backup_password, pg_superuser_password]
+    volumes:
+      - ${BACKUP_HOST_DIR:-./backups}:/backups     # separate physical disk from pgdata (copy #2)
+    depends_on: {db: {condition: service_healthy}}
+    networks: [internal, public]                   # public: reaches the off-site S3 target (copy #3)
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  letsencrypt:
+  certbot-www:
+
+networks:
+  internal:
+    internal: true
+    ipam: {config: [{subnet: 10.20.0.0/24}]}
+  public: {}
+
+secrets:
+  pg_superuser_password: {file: ./secrets/pg_superuser_password}
+  pg_app_password: {file: ./secrets/pg_app_password}
+  pg_backup_password: {file: ./secrets/pg_backup_password}
+  pg_tls_cert: {file: ./secrets/pg_tls.crt}
+  pg_tls_key: {file: ./secrets/pg_tls.key}
+  backup_passphrase: {file: ./secrets/backup_passphrase}

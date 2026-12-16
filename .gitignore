@@ -9,3 +9,6 @@ frontend/.next/
 frontend/out/
 backups/
 *.log
+frontend/tsconfig.tsbuildinfo
+frontend/AGENTS.md
+secrets/

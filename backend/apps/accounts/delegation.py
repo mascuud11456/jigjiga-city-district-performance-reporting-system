@@ -15,6 +15,14 @@ class DelegationView(APIView):
 
     permission_classes = [IsMayor]
 
+    def get(self, request):
+        now = timezone.now()
+        return Response([{
+            "id": u.id, "username": u.username, "name": u.get_full_name() or u.username,
+            "delegated_until": u.approval_delegated_until,
+            "active": bool(u.approval_delegated_until and u.approval_delegated_until > now),
+        } for u in User.objects.filter(role=Role.DEPUTY_MAYOR, is_active=True).order_by("username")])
+
     def post(self, request):
         deputy = User.objects.filter(pk=request.data.get("deputy_id"), role=Role.DEPUTY_MAYOR, is_active=True).first()
         if not deputy:

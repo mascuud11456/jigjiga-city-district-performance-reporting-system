@@ -9,6 +9,7 @@ import shutil
 from datetime import date, timedelta
 
 from celery import shared_task
+from psycopg import sql as pgsql
 from django.conf import settings
 from django.contrib.sessions.models import Session
 from django.db import connection, transaction
@@ -106,7 +107,7 @@ def archive_old_raw_data():
             buf = io.BytesIO()
             count = 0
             with gzip.GzipFile(fileobj=buf, mode="wb") as gz, connection.cursor() as cur:
-                cur.execute(f"SELECT row_to_json(t)::text FROM {name} t ORDER BY id")  # noqa: S608 - fixed names
+                cur.execute(pgsql.SQL("SELECT row_to_json(t)::text FROM {} t ORDER BY id").format(pgsql.Identifier(name)))
                 for (line,) in cur:
                     gz.write(line.encode() + b"\n")
                     count += 1

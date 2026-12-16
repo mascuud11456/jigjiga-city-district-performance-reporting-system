@@ -59,9 +59,11 @@ def notify_leaders(category, subject, body):
 
 
 def _post_json(url, payload, headers=None):
+    if not url.lower().startswith("https://"):
+        raise ValueError("Notification gateways must use https")
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **(headers or {})})
-    with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - fixed https endpoints from settings
+    with urllib.request.urlopen(req, timeout=15) as resp:  # nosec B310 - https enforced above
         return resp.status
 
 

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="so"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JCA-DPRS – Xaqiijinta Warbixinta / Report verification</title>
+<style>
+body{font-family:system-ui,"Noto Sans","Noto Sans Ethiopic",sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#191919}
+.ok{border-left:6px solid #1B7F3B;padding:12px 16px;background:#f2f8f3}.bad{border-left:6px solid #C62828;padding:12px 16px;background:#fbf0f0}
+dt{font-weight:600;margin-top:8px}dd{margin:0;word-break:break-all}
+</style></head><body>
+<h1>Jigjiga City Administration – DPRS</h1>
+{% if report %}
+<div class="ok"><strong>✔ Warbixintan waa mid sax ah / This report is authentic.</strong></div>
+<dl>
+<dt>Tixraac / Ref. No.</dt><dd>{{ report.ref_no }}</dd>
+<dt>Nooca / Type</dt><dd>{{ report.get_kind_display }}</dd>
+<dt>Muddada / Period</dt><dd>{{ report.data.period.label }}</dd>
+<dt>Xaaladda / Status</dt><dd>{% if report.status == "APPROVED" %}Ansixiyay / Approved – {{ report.approved_by.get_full_name }} ({{ report.approved_at|date:"Y-m-d H:i" }}){% else %}Qabyo / Draft (not yet approved){% endif %}</dd>
+<dt>SHA-256</dt><dd>{{ report.content_hash }}</dd>
+</dl>
+<p>Hubi in tixraaca iyo SHA-256 ee ku qoran warbixinta ay la mid yihiin kuwan. / Check that the reference number and SHA-256 printed on the document match the values above.</p>
+{% else %}
+<div class="bad"><strong>✘ Warbixintan lama aqoonsan / This report could not be verified.</strong></div>
+{% endif %}
+</body></html>

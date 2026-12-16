@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="{{ d.language }}">
+<head>
+<meta charset="utf-8">
+<title>{{ d.title }} – {{ ref }}</title>
+<style>
+  @page {
+    size: A4; margin: 24mm 18mm 26mm 18mm;
+    @top-center { content: "{{ css.classification|safe }}"; color: #C62828; font-weight: 700; font-size: 9pt; }
+    @top-right { content: "{{ css.ref|safe }}"; color: #666; font-size: 8pt; }
+    @bottom-left { content: "{{ css.watermark|safe }}"; font-size: 6.5pt; color: #8a8a8a; width: 92mm; }
+    @bottom-center { content: "{{ css.page|safe }} " counter(page) " {{ css.of|safe }} " counter(pages);
+                     font-size: 8.5pt; color: #333; white-space: nowrap; width: 34mm; }
+    @bottom-right { content: "{{ css.classification|safe }}"; color: #C62828; font-weight: 700; font-size: 8pt;
+                    width: 40mm; }
+  }
+  html { font-family: {{ font }}; font-size: 9.5pt; color: #191919; line-height: 1.4; }
+  h1 { font-size: 17pt; text-align: center; color: #0E3D7E; margin: 4mm 0 1mm; }
+  h2 { font-size: 13pt; color: #0E3D7E; border-bottom: 1.5px solid #0E3D7E; padding-bottom: 1mm; margin-top: 7mm;
+       bookmark-level: 1; }
+  h3 { font-size: 11pt; margin: 5mm 0 2mm; bookmark-level: 2; page-break-after: avoid; }
+  .letterhead { display: flex; align-items: center; justify-content: space-between; border-bottom: 3px double #0E3D7E;
+                padding-bottom: 3mm; }
+  .letterhead img { height: 24mm; }
+  .letterhead .office { text-align: center; flex: 1; }
+  .office .name { font-size: 15pt; font-weight: 700; }
+  .office .sub { font-size: 11pt; }
+  .meta { margin-top: 3mm; display: grid; grid-template-columns: auto 1fr; gap: 0.5mm 4mm; font-size: 9pt; }
+  .meta b { color: #333; }
+  .focus { text-align: center; font-size: 12pt; font-weight: 600; }
+  .stamp { text-align: center; color: #1B7F3B; font-weight: 700; border: 2px solid #1B7F3B; display: inline-block;
+           padding: 1mm 4mm; margin: 2mm auto; }
+  .draft { color: #8a8a8a; border-color: #8a8a8a; }
+  .toc a { color: #191919; text-decoration: none; }
+  .toc a::after { content: leader('.') target-counter(attr(href), page); }
+  .toc li { list-style: none; margin: 1mm 0; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 8.5pt; }
+  table.ranking { table-layout: fixed; font-size: 8pt; }
+  table.ranking th { font-size: 7pt; padding: 1.5mm 1mm; overflow-wrap: anywhere; hyphens: auto; }
+  table.ranking td { padding: 1.2mm 1mm; }
+  th { background: #0E3D7E; color: #fff; text-align: left; padding: 1.5mm 2mm; }
+  td { border-bottom: 0.5px solid #d6d6d6; padding: 1.2mm 2mm; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr { page-break-inside: avoid; }
+  .band { color: #fff; font-weight: 600; border-radius: 3px; padding: 0.4mm 2mm; white-space: nowrap; }
+  .up { color: #1B7F3B; } .down { color: #C62828; }
+  img.chart { width: 100%; margin: 2mm 0; }
+  .district { page-break-before: always; }
+  .radar { float: right; width: 62mm; margin: 0 0 2mm 4mm; }
+  .scores { font-size: 9pt; color: #333; }
+  .sig { width: 100%; margin-top: 6mm; }
+  .sig td { border: 0.75px solid #999; height: 9mm; vertical-align: top; width: 33%; }
+  .sig th { background: #f0f3f8; color: #191919; border: 0.75px solid #999; }
+  .verify { margin-top: 6mm; display: flex; align-items: center; gap: 4mm; font-size: 8pt; color: #555; }
+  .verify img { width: 24mm; }
+  ul, ol { margin: 1mm 0 3mm; padding-left: 6mm; }
+  {{ extra_css|safe }}
+</style>
+</head>
+<body>
+  <div class="letterhead">
+    {% if logo %}<img src="{{ logo }}" alt="logo">{% else %}<span></span>{% endif %}
+    <div class="office">
+      <div class="name">{{ d.office.name }}</div>
+      <div class="sub">{{ d.office.sub }}</div>
+      {% for line in d.office.lines %}<div>{{ line }}</div>{% endfor %}
+    </div>
+    <img src="{{ qr }}" alt="QR">
+  </div>
+  <div class="meta">
+    <b>{{ L.ref }}:</b><span>{{ ref }}</span>
+    <b>{{ L.date }}:</b><span>{{ d.issued.ethiopian }} E.C. &nbsp;/&nbsp; {{ d.issued.gregorian }} G.C.</span>
+    <b>{{ L.period }}:</b><span>{{ d.period.label }} — {{ d.period.start.ethiopian }} – {{ d.period.end.ethiopian }} E.C.
+      ({{ d.period.start.gregorian }} – {{ d.period.end.gregorian }})</span>
+  </div>
+  <h1>{{ d.title }}</h1>
+  {% if d.district_focus %}<div class="focus">{{ d.district_focus }}</div>{% endif %}
+  <div style="text-align:center">
+    {% if status == "APPROVED" %}<span class="stamp">✔ APPROVED · {{ approved_by }}</span>
+    {% else %}<span class="stamp draft">DRAFT</span>{% endif %}
+  </div>
+
+  <h2 id="toc" style="bookmark-level:none">{{ L.toc }}</h2>
+  <ul class="toc">
+    <li><a href="#summary">{{ L.summary }}</a></li>
+    <li><a href="#ranking">{{ L.ranking }}</a></li>
+    <li><a href="#charts">{{ L.charts }}</a></li>
+    <li><a href="#districts">{{ L.districts }}</a></li>
+    {% for b in d.districts %}<li style="margin-left:5mm"><a href="#dist-{{ b.district_id }}">{{ b.name }}</a></li>{% endfor %}
+    <li><a href="#challenges">{{ L.challenges }}</a></li>
+    <li><a href="#recommendations">{{ L.recommendations }}</a></li>
+    <li><a href="#signatures">{{ L.signatures }}</a></li>
+  </ul>
+
+  <h2 id="summary">{{ L.summary }}</h2>
+  <ul>{% for s in d.summary %}<li>{{ s }}</li>{% endfor %}</ul>
+
+  <h2 id="ranking">{{ L.ranking }}</h2>
+  <table class="ranking">
+    <colgroup><col style="width:9%"><col style="width:25%"><col style="width:11%"><col style="width:10%">
+      <col style="width:13%"><col style="width:10%"><col style="width:14%"><col style="width:8%"></colgroup>
+    <thead><tr><th>{{ L.rank }}</th><th>{{ L.district }}</th><th>{{ L.performance }}</th><th>{{ L.timeliness }}</th>
+      <th>{{ L.completeness }}</th><th>{{ L.composite }}</th><th>{{ L.band }}</th><th>{{ L.change }}</th></tr></thead>
+    <tbody>
+    {% for r in d.ranking %}
+      <tr><td class="num">{{ r.rank }}</td><td>{{ r.district }}</td><td class="num">{{ r.performance }}</td>
+        <td class="num">{{ r.timeliness }}</td><td class="num">{{ r.completeness }}</td>
+        <td class="num"><b>{{ r.composite }}</b></td>
+        <td><span class="band" style="background: {{ r.color }}">{{ r.band_label }}</span></td>
+        <td>{% if r.change is None %}–{% elif r.change > 0 %}<span class="up">▲ {{ r.change }}</span>{% elif r.change < 0 %}<span class="down">▼ {% widthratio r.change 1 -1 %}</span>{% else %}={% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 id="charts">{{ L.charts }}</h2>
+  {% if bar %}<img class="chart" src="{{ bar }}" alt="{{ L.composite }}">{% endif %}
+  {% if trend %}<img class="chart" src="{{ trend }}" alt="trend">{% endif %}
+
+  <h2 id="districts" style="page-break-before: always">{{ L.districts }}</h2>
+  {% for b in d.districts %}
+  <section class="{% if not forloop.first %}district{% endif %}">
+    <h3 id="dist-{{ b.district_id }}">{{ b.rank }}. {{ b.name }} — {{ b.composite }}%
+      <span class="band" style="background: {{ b.color }}">{{ b.band_label }}</span></h3>
+    {% for k, img in radars.items %}{% if k == b.district_id and img %}<img class="radar" src="{{ img }}" alt="radar">{% endif %}{% endfor %}
+    <p class="scores">{{ L.performance }}: <b>{{ b.performance }}%</b> · {{ L.timeliness }}: <b>{{ b.timeliness }}%</b> ·
+      {{ L.completeness }}: <b>{{ b.completeness }}%</b></p>
+    {% for s in b.sectors %}
+      <table>
+        <thead><tr><th colspan="2">{{ s.name }}{% if s.achievement %} — {{ s.achievement }}%{% endif %}</th>
+          <th>{{ L.target }}</th><th>{{ L.actual }}</th><th>{{ L.achievement }}</th></tr></thead>
+        <tbody>{% for i in s.indicators %}
+          <tr><td>{{ i.name }}</td><td>{{ i.unit }}</td><td class="num">{{ i.target|default:"–" }}</td>
+            <td class="num">{{ i.actual|default:"–" }}</td><td class="num">{{ i.achievement|default:"–" }}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  <h2 id="challenges" style="page-break-before: always">{{ L.challenges }}</h2>
+  {% for b in d.districts %}{% if b.challenges %}
+    <h3>{{ b.name }}</h3>
+    <ul>{% for c in b.challenges %}<li><b>{{ c.date }}</b>: {{ c.text }}</li>{% endfor %}</ul>
+  {% endif %}{% endfor %}
+  {% if not has_challenges %}<p>{{ L.no_challenges }}</p>{% endif %}
+
+  <h2 id="recommendations">{{ L.recommendations }}</h2>
+  <ol>{% for r in d.recommendations %}<li>{{ r }}</li>{% endfor %}</ol>
+
+  <h2 id="signatures">{{ L.signatures }}</h2>
+  <table class="sig">
+    <tr><th>{{ d.signature_titles.prepared }}</th><th>{{ d.signature_titles.checked }}</th><th>{{ d.signature_titles.approved }}</th></tr>
+    <tr><td>{{ L.name }}:</td><td>{{ L.name }}:</td><td>{{ L.name }}: {{ approved_by }}</td></tr>
+    <tr><td>{{ L.signature }}:</td><td>{{ L.signature }}:</td><td>{{ L.signature }}:</td></tr>
+    <tr><td>{{ L.date }}:</td><td>{{ L.date }}:</td><td>{{ L.date }}:</td></tr>
+  </table>
+  <div class="verify"><img src="{{ qr }}" alt="QR">
+    <div>{{ L.verify }}: {{ verify_url }}<br>SHA-256: {{ content_hash }}{% if d.footer_note %}<br>{{ d.footer_note }}{% endif %}</div></div>
+</body>
+</html>

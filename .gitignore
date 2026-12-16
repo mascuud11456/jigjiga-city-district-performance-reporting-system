@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+*.env.local
+backend/var/
+backend/staticfiles/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+backups/
+*.log

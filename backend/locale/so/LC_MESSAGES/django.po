@@ -1,0 +1,11 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: so\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Permission denied."
+msgstr "Oggolaansho lama siin."
+
+msgid "Not found."
+msgstr "Lama helin."

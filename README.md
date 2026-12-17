@@ -51,6 +51,23 @@ create the Docker data directory on a LUKS2 volume (`cryptsetup luksFormat --typ
 
 ## 3. Installation
 
+### Quick install (fresh Ubuntu 22.04+ server, 2+ cores, 4+ GB RAM)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mascuud11456/jigjiga-city-district-performance-reporting-system/main/ops/install.sh -o install.sh
+```
+
+```bash
+sudo bash install.sh --domain dprs.jigjiga.gov.et --email it@jigjiga.gov.et
+```
+
+Without `--domain` the address is `<server-ip-with-dashes>.sslip.io`, which works without
+any DNS set-up. The script adds swap, installs Docker, opens ports 22/80/443, writes new
+secrets and `.env`, gets a Let's Encrypt certificate, builds and starts the stack, and creates
+the first System Administrator. The manual steps below do the same by hand.
+
+### Manual install
+
 ```bash
 git clone <repository> /opt/jca-dprs
 ```
@@ -67,18 +84,21 @@ cp .env.example .env && chmod 600 .env
 
 Edit `.env`: paste the generated values, set the host name in `DJANGO_ALLOWED_HOSTS`,
 `DJANGO_CSRF_TRUSTED_ORIGINS`, `JCA_PUBLIC_BASE_URL`, and fill in SMTP/SMS/Telegram and the
-off-site bucket. Also set the host name in `ops/nginx/nginx.conf` (`server_name`).
+off-site bucket.
 
 **Store an offline, sealed copy** of `JCA_FILE_ENCRYPTION_KEY` and `secrets/backup_passphrase`.
 Without them, attachments and backups cannot be decrypted.
 
 ### First TLS certificate (Let's Encrypt)
 
-```bash
-docker compose run --rm -p 80:80 --entrypoint certbot certbot certonly --standalone -d dprs.jigjiga.gov.et --cert-name dprs --agree-tos -m it@jigjiga.gov.et
-```
+Use the webroot method (as step 7 of `ops/install.sh` does: a temporary Nginx on port 80
+serves the `certbot-www` volume) so that the `certbot` service can renew automatically
+afterwards:
 
-The `certbot` service renews automatically afterwards. If the server is not reachable from
+```bash
+docker compose run --rm --no-deps --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d dprs.jigjiga.gov.et --cert-name dprs --agree-tos -m it@jigjiga.gov.et
+```
+ If the server is not reachable from
 the internet, place a certificate from the government CA in the `letsencrypt` volume under
 `live/dprs/` instead.
 

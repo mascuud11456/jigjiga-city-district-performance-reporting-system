@@ -27,7 +27,7 @@ and ranking, a leadership dashboard and official reports (PDF / DOCX / PPTX), in
               ┌───────────┴────────────┐
           frontend (Next.js PWA)    backend (Django 5.2 LTS + DRF, gunicorn)
                                        │        │          │
-                            PostgreSQL 18 (RLS) Redis   MinIO (S3, SSE)   ClamAV
+                            PostgreSQL 18 (RLS) Redis   encrypted file volume   ClamAV
                                        │        │
                            worker / beat (Celery)          backup (pg_basebackup, pg_dump, gpg)
 ```
@@ -45,7 +45,7 @@ All services except nginx are on an `internal` Docker network with no internet a
 
 ### Encryption at rest
 The application encrypts attachments, reports and archives with AES-256-GCM and backups with
-GPG AES-256; MinIO adds SSE. **The database volume itself must be on an encrypted disk**:
+GPG AES-256. **The database volume itself must be on an encrypted disk**:
 create the Docker data directory on a LUKS2 volume (`cryptsetup luksFormat --type luks2
 --cipher aes-xts-plain64 --key-size 512`) and do the same for the backup disk.
 
@@ -132,7 +132,8 @@ authenticator app (TOTP) and create the other accounts at `https://<host>/admin/
 ### Backups and restore
 Backups are GPG-encrypted, written to `BACKUP_HOST_DIR` (second disk) and copied to
 `OFFSITE_REMOTE` (third copy, 3-2-1 rule). Incremental backups use PostgreSQL 17+
-`pg_basebackup --incremental`.
+`pg_basebackup --incremental`. Stored files (attachments, report files, archives; already
+encrypted by the application) are copied nightly to `BACKUP_HOST_DIR/objects` and off-site.
 
 ```bash
 docker compose exec backup backup.sh logical

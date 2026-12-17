@@ -6,6 +6,12 @@
 #        rebuild a data directory from a full backup plus incrementals (pg_combinebackup, PG 17+);
 #        then point the postgres container at <data_dir> and start it.
 #
+# Stored files (attachments, report files, archives) are copied every night to
+# /backups/objects (already encrypted by the application). To restore them, stop the
+# stack and copy them back into the "objectdata" volume, e.g.:
+#   docker compose run --rm --no-deps --entrypoint rsync \
+#     -v jca-dprs_objectdata:/restore backup -a /backups/objects/ /restore/
+#
 # Env: BACKUP_PASSPHRASE_FILE, and for logical restores PGHOST/PGPORT/PGUSER (a role with CREATEDB).
 set -euo pipefail
 umask 077

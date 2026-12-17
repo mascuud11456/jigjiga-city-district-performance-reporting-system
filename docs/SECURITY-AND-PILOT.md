@@ -12,7 +12,7 @@
 | CSRF / XSS / SQLi | Django CSRF (session-stored token), React escaping, per-request nonce CSP with `strict-dynamic`, ORM only | `src/proxy.ts`, `SecurityHeadersMiddleware` |
 | Rate limiting | nginx zones + DRF throttles (login 10/min) | |
 | Authorisation | DRF permissions + PostgreSQL RLS (FORCE) + immutability triggers | see ARCHITECTURE §1 |
-| Encryption at rest | LUKS disk, AES-256-GCM files, MinIO SSE, GPG AES-256 backups | |
+| Encryption at rest | LUKS disk, AES-256-GCM files, GPG AES-256 backups | |
 | Secrets | `.env` (600) + Docker secrets; nothing in the repository | `ops/gen-secrets.sh` |
 | Downloads | signed, user-bound, 10-minute links | `apps/submissions/views.py` |
 | Uploads | MIME sniffing, size, PDF active-content check, ClamAV, executables rejected | `apps/submissions/attachments.py` |

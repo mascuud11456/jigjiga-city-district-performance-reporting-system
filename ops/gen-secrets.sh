@@ -16,15 +16,14 @@ openssl rand -base64 48 > secrets/backup_passphrase
 openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=db" \
   -keyout secrets/pg_tls.key -out secrets/pg_tls.crt 2>/dev/null
 chmod 600 secrets/*
+# The PostgreSQL container runs as uid/gid 999 and must read its passwords and TLS key
+# (mounted as Docker secrets with these host permissions). Root in the backup container reads them too.
+chown 999:999 secrets/pg_superuser_password secrets/pg_app_password secrets/pg_backup_password \
+  secrets/pg_tls.key secrets/pg_tls.crt
 
 cat <<ENV
 # ---- paste into .env ----
 DJANGO_SECRET_KEY=$(rnd 64 60)
 POSTGRES_PASSWORD=$APP_PW
-MINIO_ROOT_USER=jca-root-$(rnd 9 6)
-MINIO_ROOT_PASSWORD=$(rnd 48 40)
-MINIO_KMS_SECRET_KEY=jca-key:$(openssl rand -base64 32)
-S3_ACCESS_KEY=jca-app-$(rnd 9 6)
-S3_SECRET_KEY=$(rnd 48 40)
 JCA_FILE_ENCRYPTION_KEY=$(openssl rand -base64 32)
 ENV

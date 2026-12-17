@@ -16,19 +16,20 @@ x-backend: &backend
     POSTGRES_SSLMODE: require
     REDIS_URL: redis://redis:6379/1
     CELERY_BROKER_URL: redis://redis:6379/0
-    JCA_STORAGE_BACKEND: s3
-    S3_ENDPOINT_URL: http://minio:9000
+    # Attachments, reports and archives: AES-256-GCM encrypted by the application, stored on
+    # the objectdata volume. Set JCA_STORAGE_BACKEND=s3 (+ S3_* in .env) to use S3 storage instead.
+    JCA_STORAGE_BACKEND: ${JCA_STORAGE_BACKEND:-local}
+    JCA_LOCAL_STORAGE_ROOT: /data/objects
     CLAMAV_HOST: clamav
-    JCA_CLAMAV_ENABLED: "true"
-    JCA_DISK_MONITOR_PATHS: /monitor/db,/monitor/objects,/monitor/backups
+    JCA_CLAMAV_ENABLED: ${JCA_CLAMAV_ENABLED:-true}
+    JCA_DISK_MONITOR_PATHS: /monitor/db,/data/objects,/monitor/backups
   volumes:
     - pgdata:/monitor/db:ro
-    - miniodata:/monitor/objects:ro
+    - objectdata:/data/objects
     - ${BACKUP_HOST_DIR:-./backups}:/monitor/backups:ro
   depends_on:
     db: {condition: service_healthy}
     redis: {condition: service_started}
-    minio: {condition: service_healthy}
   networks: [internal]
   restart: unless-stopped
   read_only: true
@@ -48,7 +49,7 @@ services:
       TZ: Africa/Addis_Ababa
     secrets: [pg_superuser_password, pg_app_password, pg_backup_password, pg_tls_cert, pg_tls_key]
     volumes:
-      - pgdata:/var/lib/postgresql/data          # Docker volume on a LUKS (AES-256) encrypted disk
+      - pgdata:/var/lib/postgresql               # PG18+: data in 18/docker; Docker volume on a LUKS (AES-256) encrypted disk
       - ./ops/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./ops/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./ops/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
@@ -68,36 +69,6 @@ services:
     networks: [internal]
     restart: unless-stopped
     logging: *logging
-
-  minio:
-    image: minio/minio:latest
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY}   # SSE-S3 (AES-256) as a second encryption layer
-    volumes: [miniodata:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      retries: 10
-    networks: [internal]
-    restart: unless-stopped
-    logging: *logging
-
-  minio-init:
-    image: minio/mc:latest
-    depends_on: {minio: {condition: service_healthy}}
-    env_file: .env
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >
-        mc alias set jca http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
-        for b in jca-attachments jca-reports jca-archive; do
-          mc mb --ignore-existing jca/$$b && mc encrypt set sse-s3 jca/$$b; done &&
-        mc admin user add jca "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" &&
-        mc admin policy attach jca readwrite --user "$$S3_ACCESS_KEY" || true
-    networks: [internal]
 
   clamav:
     image: clamav/clamav:stable
@@ -172,10 +143,11 @@ services:
       RESTORE_PGPASSWORD_FILE: /run/secrets/pg_superuser_password
       BACKUP_DIR: /backups
       BACKUP_PASSPHRASE_FILE: /run/secrets/backup_passphrase
-      MC_SOURCE: jca
+      OBJECTS_DIR: /objects
     secrets: [backup_passphrase, pg_backup_password, pg_superuser_password]
     volumes:
       - ${BACKUP_HOST_DIR:-./backups}:/backups     # separate physical disk from pgdata (copy #2)
+      - objectdata:/objects:ro
     depends_on: {db: {condition: service_healthy}}
     networks: [internal, public]                   # public: reaches the off-site S3 target (copy #3)
     restart: unless-stopped
@@ -184,7 +156,7 @@ services:
 volumes:
   pgdata:
   redisdata:
-  miniodata:
+  objectdata:
   letsencrypt:
   certbot-www:
 

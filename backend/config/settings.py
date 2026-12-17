@@ -219,10 +219,10 @@ CELERY_BEAT_SCHEDULE = {
     "audit-chain-verify": {"task": "apps.audit.tasks.verify_audit_chain", "schedule": crontab(minute=45, hour=0)},
 }
 
-# --- Object storage (MinIO / S3-compatible) -------------------------------
+# --- File storage (local encrypted volume, or any S3-compatible service) ------
 STORAGE_BACKEND = env("JCA_STORAGE_BACKEND", "local")  # local | s3
 LOCAL_STORAGE_ROOT = Path(env("JCA_LOCAL_STORAGE_ROOT", str(BASE_DIR / "var" / "storage")))
-S3_ENDPOINT_URL = env("S3_ENDPOINT_URL", "http://minio:9000")
+S3_ENDPOINT_URL = env("S3_ENDPOINT_URL", "")
 S3_ACCESS_KEY = env("S3_ACCESS_KEY", "")
 S3_SECRET_KEY = env("S3_SECRET_KEY", "")
 S3_REGION = env("S3_REGION", "us-east-1")

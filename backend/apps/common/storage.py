@@ -1,9 +1,9 @@
 """
-S3-compatible object storage (MinIO in production, local directory in dev/tests).
+Encrypted file storage: a local directory (Docker volume) by default, or any S3-compatible service.
 
 Objects are encrypted with AES-256-GCM before they leave the process, so the
 storage layer (and anything that copies it, e.g. backups) only sees ciphertext.
-MinIO server-side encryption (SSE-KMS) is enabled as a second layer in prod.
+With S3 storage, enable the provider's server-side encryption as a second layer.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -52,7 +52,7 @@ class S3Storage:
 
         self.client = boto3.client(
             "s3",
-            endpoint_url=settings.S3_ENDPOINT_URL,
+            endpoint_url=settings.S3_ENDPOINT_URL or None,
             aws_access_key_id=settings.S3_ACCESS_KEY,
             aws_secret_access_key=settings.S3_SECRET_KEY,
             region_name=settings.S3_REGION,

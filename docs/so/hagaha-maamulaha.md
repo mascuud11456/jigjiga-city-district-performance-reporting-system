@@ -107,6 +107,14 @@ docker compose exec backup restore.sh logical /backups/monthly/<fayl>.dump.gpg j
 Kadib `.env` ku beddel `POSTGRES_DB` oo dib u kici adeegyada. Soo celinta *physical*
 (full + incremental) eeg qoraalka sare ee `ops/backup/restore.sh`.
 
+**Soo celinta faylasha (lifaaqyada iyo warbixinnada):** habeen kasta faylasha waxaa loo
+koobiyeeyaa `/backups/objects` (horey ayay sir u yihiin). Si aad dib ugu celiso, jooji
+adeegyada (`docker compose stop`) kadib:
+
+```bash
+docker compose run --rm --no-deps --entrypoint rsync -v jca-dprs_objectdata:/restore backup -a /backups/objects/ /restore/
+```
+
 > 🔑 Furaha `JCA_FILE_ENCRYPTION_KEY` iyo `secrets/backup_passphrase` waa in nuqul warqad ah
 > lagu hayaa khasnad xiran (laba meelood). La'aantood kaydka lama furi karo.
 

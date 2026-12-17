@@ -2,7 +2,7 @@
 # JCA-DPRS backups (3-2-1): encrypted (AES-256), local copy + off-site copy.
 #
 #   backup.sh daily    incremental physical backup (PostgreSQL 17+ pg_basebackup --incremental)
-#                      + incremental mirror of MinIO buckets            keep 30 days
+#                      + incremental copy of the encrypted file storage keep 30 days
 #   backup.sh weekly   full physical base backup                        keep 12 weeks
 #   backup.sh monthly  full logical dump (pg_dump -Fc, portable)        keep 12 months
 #   backup.sh logical  ad-hoc logical dump (used by verify-restore.sh)
@@ -10,7 +10,8 @@
 # Required env: PGHOST PGPORT PGDATABASE, PGUSER=jca_backup (LOGIN REPLICATION BYPASSRLS,
 #               member of pg_read_all_data – read-only), PGPASSWORD or ~/.pgpass,
 #               BACKUP_DIR, BACKUP_PASSPHRASE_FILE (mode 600)
-# Optional env: OFFSITE_REMOTE (mc alias/path, e.g. offsite/jca-backups), MC_SOURCE (mc alias for MinIO)
+# Optional env: OFFSITE_REMOTE (rclone remote:path, e.g. offsite:jca-dprs-backups),
+#               OBJECTS_DIR (application file storage, already AES-256-GCM encrypted)
 set -euo pipefail
 umask 077
 
@@ -19,7 +20,7 @@ BACKUP_DIR="${BACKUP_DIR:?}"
 PASSFILE="${BACKUP_PASSPHRASE_FILE:?}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG="${BACKUP_DIR}/backup.log"
-mkdir -p "$BACKUP_DIR"/{daily,weekly,monthly,logical,minio,manifests}
+mkdir -p "$BACKUP_DIR"/{daily,weekly,monthly,logical,objects,manifests}
 
 log() { echo "$(date -u +%FT%TZ) [$MODE] $*" | tee -a "$LOG" >&2; }
 fail() { log "FAILED: $*"; [ -n "${ALERT_WEBHOOK:-}" ] && curl -fsS -m 10 -X POST -H 'Content-Type: application/json' \
@@ -38,11 +39,14 @@ prune() {  # dir, days
 }
 
 offsite() {
-  if [ -n "${OFFSITE_REMOTE:-}" ]; then
-    mc mirror --overwrite --quiet "$BACKUP_DIR/$1" "$OFFSITE_REMOTE/$1" >> "$LOG" 2>&1
-    log "off-site copy of $1 synced"
+  if [ -n "${OFFSITE_REMOTE:-}" ] && [ -n "${OFFSITE_S3_URL:-}" ]; then
+    if rclone copy --quiet "$BACKUP_DIR/$1" "$OFFSITE_REMOTE/$1" >> "$LOG" 2>&1; then
+      log "off-site copy of $1 synced"
+    else
+      log "ERROR: off-site copy of $1 failed – see rclone output above"
+    fi
   else
-    log "WARNING: OFFSITE_REMOTE not set – off-site copy skipped (3-2-1 rule not met)"
+    log "WARNING: OFFSITE_REMOTE/OFFSITE_S3_URL not set – off-site copy skipped (3-2-1 rule not met)"
   fi
 }
 
@@ -76,18 +80,17 @@ logical() {  # $1 = target dir
   echo "$out"
 }
 
-minio_mirror() {
-  if [ -n "${MC_SOURCE:-}" ]; then
-    # Objects are already AES-256-GCM encrypted by the application; mirror is incremental.
-    for b in jca-attachments jca-reports jca-archive; do
-      mc mirror --overwrite --quiet "$MC_SOURCE/$b" "$BACKUP_DIR/minio/$b" >> "$LOG" 2>&1
-    done
-    log "MinIO buckets mirrored"
+objects_copy() {
+  if [ -n "${OBJECTS_DIR:-}" ] && [ -d "$OBJECTS_DIR" ]; then
+    # Files are already AES-256-GCM encrypted by the application; the copy is incremental and
+    # keeps files that expired in the application (reports cache) until the next weekly prune.
+    rsync -a "$OBJECTS_DIR/" "$BACKUP_DIR/objects/" >> "$LOG" 2>&1
+    log "file storage copied ($(du -sh "$BACKUP_DIR/objects" | cut -f1))"
   fi
 }
 
 case "$MODE" in
-  daily)   physical incremental; minio_mirror; prune "$BACKUP_DIR/daily" 30; offsite daily; offsite minio ;;
+  daily)   physical incremental; objects_copy; prune "$BACKUP_DIR/daily" 30; offsite daily; offsite objects ;;
   weekly)  physical full; prune "$BACKUP_DIR/weekly" 84; offsite weekly ;;
   monthly) logical monthly >/dev/null; prune "$BACKUP_DIR/monthly" 366; offsite monthly ;;
   logical) logical logical ;;

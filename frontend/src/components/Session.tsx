@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { api, isLeader, type User } from "@/lib/api";
+import { api, isLeader, resetCsrf, type User } from "@/lib/api";
 import { LANGS, useI18n, type Key } from "@/lib/i18n";
 import { wipeOffline } from "@/lib/offline";
 
@@ -39,6 +39,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     try { await api("/api/auth/logout/", { method: "POST" }); } catch { /* ignore */ }
+    resetCsrf();
     await wipeOffline().catch(() => {});
     setUser(null);
     router.replace("/login");

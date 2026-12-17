@@ -27,6 +27,11 @@ export function setCsrf(token: string | undefined) {
   if (token) csrfToken = token;
 }
 
+/** Forget the CSRF token (after logout the server starts a new session with a new token). */
+export function resetCsrf() {
+  csrfToken = null;
+}
+
 function onSessionExpired() {
   if (typeof window !== "undefined" && !location.pathname.startsWith("/login")) {
     sessionStorage.setItem("jca.expired", "1");
@@ -34,7 +39,8 @@ function onSessionExpired() {
   }
 }
 
-export async function api<T = any>(path: string, opts: { method?: string; body?: any; form?: FormData } = {}): Promise<T> {
+export async function api<T = any>(path: string, opts: { method?: string; body?: any; form?: FormData } = {},
+                                   retried = false): Promise<T> {
   const method = opts.method || (opts.body || opts.form ? "POST" : "GET");
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") headers["X-CSRFToken"] = await ensureCsrf();
@@ -54,7 +60,12 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   // No JSON from the API at all (404/5xx page): the backend is not connected or is down.
   if (!data && (r.status === 404 || r.status >= 500)) throw new ApiError(r.status, { code: "server_unreachable" });
   if (r.status === 401 && data?.code === "session_expired") onSessionExpired();
-  if (r.status === 403 && method !== "GET" && String(data?.detail || "").includes("CSRF")) csrfToken = null;
+  // The CSRF token belongs to the session: after a logout, login or session change it is
+  // replaced on the server. Fetch a fresh one and repeat the request once.
+  if (r.status === 403 && method !== "GET" && String(data?.detail || "").includes("CSRF")) {
+    csrfToken = null;
+    if (!retried) return api<T>(path, opts, true);
+  }
   if (!r.ok) throw new ApiError(r.status, data);
   return data as T;
 }

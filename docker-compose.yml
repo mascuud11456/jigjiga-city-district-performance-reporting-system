@@ -8,7 +8,6 @@ x-logging: &logging
   options: {max-size: "20m", max-file: "10"}   # container log rotation
 
 x-backend: &backend
-  build: ./backend
   image: jca-dprs/backend:${APP_VERSION:-latest}
   env_file: .env
   environment:
@@ -78,21 +77,25 @@ services:
 
   migrate:
     <<: *backend
+    build: ./backend      # only this service builds the image; backend/worker/beat reuse it
     command: ["python", "manage.py", "migrate", "--noinput"]
     restart: "no"
 
   backend:
     <<: *backend
+    pull_policy: never
     depends_on:
       migrate: {condition: service_completed_successfully}
 
   worker:
     <<: *backend
+    pull_policy: never
     command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
     healthcheck: {disable: true}
 
   beat:
     <<: *backend
+    pull_policy: never
     command: ["celery", "-A", "config", "beat", "-l", "info", "--schedule", "/tmp/celerybeat-schedule"]
     healthcheck: {disable: true}
 

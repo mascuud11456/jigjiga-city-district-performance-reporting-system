@@ -121,6 +121,7 @@ const D = {
   config: { so: "Habaynta (isticmaalayaal, tilmaamayaal, hadafyo)", am: "ውቅር (ተጠቃሚዎች፣ አመልካቾች፣ ዕቅዶች)", en: "Configuration (users, indicators, targets)" },
   deletions: { so: "Codsiyada tirtirka (2 qof)", am: "የመሰረዝ ጥያቄዎች (2 ሰው)", en: "Deletion requests (two-person rule)" },
   error: { so: "Khalad ayaa dhacay", am: "ስህተት ተፈጥሯል", en: "Something went wrong" },
+  server_unreachable: { so: "Server-ka nidaamka lama heli karo hadda. Fadlan isku day mar kale goor dambe ama la xiriir Maamulaha Nidaamka.", am: "የስርዓቱ ሰርቨር አሁን አይገኝም። እባክዎ ቆይተው እንደገና ይሞክሩ ወይም የስርዓት አስተዳዳሪውን ያነጋግሩ።", en: "The system server cannot be reached right now. Please try again later or contact the System Administrator." },
   loading: { so: "Waa la soo rarayaa…", am: "በመጫን ላይ…", en: "Loading…" },
   none: { so: "Ma jiro", am: "የለም", en: "None" },
   forbidden: { so: "Oggolaansho uma lihid bogan.", am: "ይህን ገጽ ለማየት ፈቃድ የለዎትም።", en: "You do not have access to this page." },

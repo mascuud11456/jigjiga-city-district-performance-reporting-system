@@ -13,9 +13,14 @@ export class ApiError extends Error {
 
 async function ensureCsrf(): Promise<string> {
   if (csrfToken) return csrfToken;
-  const r = await fetch("/api/auth/csrf/", { credentials: "same-origin" });
-  csrfToken = (await r.json()).csrfToken;
-  return csrfToken!;
+  try {
+    const r = await fetch("/api/auth/csrf/", { credentials: "same-origin" });
+    csrfToken = (await r.json()).csrfToken;
+  } catch {
+    throw new ApiError(0, { code: "server_unreachable" });
+  }
+  if (!csrfToken) throw new ApiError(0, { code: "server_unreachable" });
+  return csrfToken;
 }
 
 export function setCsrf(token: string | undefined) {
@@ -39,8 +44,15 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(opts.body);
   }
-  const r = await fetch(path, { method, headers, body, credentials: "same-origin", cache: "no-store" });
+  let r: Response;
+  try {
+    r = await fetch(path, { method, headers, body, credentials: "same-origin", cache: "no-store" });
+  } catch {
+    throw new ApiError(0, { code: "server_unreachable" });
+  }
   const data = r.headers.get("content-type")?.includes("application/json") ? await r.json() : null;
+  // No JSON from the API at all (404/5xx page): the backend is not connected or is down.
+  if (!data && (r.status === 404 || r.status >= 500)) throw new ApiError(r.status, { code: "server_unreachable" });
   if (r.status === 401 && data?.code === "session_expired") onSessionExpired();
   if (r.status === 403 && method !== "GET" && String(data?.detail || "").includes("CSRF")) csrfToken = null;
   if (!r.ok) throw new ApiError(r.status, data);

@@ -30,7 +30,7 @@ export default function LoginPage() {
     setBusy(true);
     setMsg(null);
     try { await fn(); } catch (e) {
-      setMsg(e instanceof ApiError ? (e.body?.detail || t("error")) : t("error"));
+      setMsg(e instanceof ApiError ? (e.body?.code === "server_unreachable" ? t("server_unreachable") : e.body?.detail || t("error")) : t("error"));
     } finally { setBusy(false); }
   }
 

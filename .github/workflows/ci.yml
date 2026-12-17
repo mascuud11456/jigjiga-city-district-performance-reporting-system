@@ -41,7 +41,7 @@ jobs:
       - name: Dependency audit
         run: pip-audit -r backend/requirements.txt
       - name: Static security analysis
-        run: bandit -q -r backend/apps -x backend/apps/*/migrations -ll
+        run: bandit -q -r backend/apps -x 'backend/apps/*/migrations' -ll
 
   frontend:
     runs-on: ubuntu-24.04

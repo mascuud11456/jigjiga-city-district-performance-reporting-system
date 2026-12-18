@@ -4,6 +4,9 @@ Seed development / pilot data.
   python manage.py seed                      # districts, sectors, indicators, targets, settings
   python manage.py seed --users              # + one account per role (passwords printed once)
   python manage.py seed --users --demo-days 60   # + 60 days of synthetic submissions
+  python manage.py seed --districts "Laaca,Qoordheere,Karamardha,Garabcase,Dudahida"
+                                             # official district names, numbered 1..N in this order;
+                                             # any other district is set inactive
 
 District names, sectors, indicators and targets here are PLACEHOLDERS.
 Production data must be loaded only after the City Administration supplies
@@ -14,7 +17,7 @@ import secrets
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -76,16 +79,25 @@ class Command(BaseCommand):
         parser.add_argument("--users", action="store_true")
         parser.add_argument("--demo-days", type=int, default=0)
         parser.add_argument("--password", help="Use one known password for all seeded users (dev only)")
+        parser.add_argument("--districts", help="Comma-separated official district names (numbered 1..N)")
 
     @transaction.atomic
     def handle(self, *args, **opts):
         with system_context():
             SystemSettings.load()
+            rows = DISTRICTS
+            if opts.get("districts"):
+                names = [x.strip() for x in opts["districts"].split(",") if x.strip()]
+                if not names:
+                    raise CommandError("--districts needs at least one name")
+                rows = [(n, f"D{n}", name, name, name) for n, name in enumerate(names, start=1)]
             districts = []
-            for n, code, so, am, en in DISTRICTS:
+            for n, code, so, am, en in rows:
                 d, _ = District.objects.update_or_create(number=n, defaults={"code": code, "name_so": so,
-                                                                              "name_am": am, "name_en": en})
+                                                                              "name_am": am, "name_en": en,
+                                                                              "is_active": True})
                 districts.append(d)
+            District.objects.exclude(number__in=[d.number for d in districts]).update(is_active=False)
             sectors = {}
             for code, order, so, am, en in SECTORS:
                 sectors[code], _ = Sector.objects.update_or_create(code=code, defaults={

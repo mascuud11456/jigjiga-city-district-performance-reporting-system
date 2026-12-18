@@ -2,6 +2,7 @@ from django.urls import path
 
 from apps.accounts import views as auth
 from apps.accounts.delegation import DelegationView
+from apps.accounts.manage import AccountActionView, AccountListView
 from apps.analytics import views as an
 from apps.audit import views as audit
 from apps.common.admin_site import site as admin_site
@@ -21,6 +22,8 @@ api = [
     path("auth/me/", auth.MeView.as_view()),
     path("auth/password/", auth.PasswordChangeView.as_view()),
     path("delegations/", DelegationView.as_view()),
+    path("accounts/", AccountListView.as_view()),
+    path("accounts/<int:pk>/", AccountActionView.as_view()),
     # officer
     path("forms/", sub.FormView.as_view()),
     path("submissions/", sub.SubmitView.as_view()),

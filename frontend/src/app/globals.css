@@ -20,3 +20,10 @@
   .num { @apply text-right tabular-nums; }
   .badge { @apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold; }
 }
+
+@media print {
+  header, .no-print { display: none !important; }
+  body { background: white; }
+  .card { box-shadow: none; border-color: #cbd5e1; padding: 12px; }
+  .break-inside-avoid { break-inside: avoid; }
+}

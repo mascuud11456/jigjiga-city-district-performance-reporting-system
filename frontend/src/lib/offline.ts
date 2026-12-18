@@ -19,6 +19,7 @@ export type Draft = {
   values: Record<string, string>;
   comments: string;
   challenges: string;
+  details?: { remarks?: Record<string, string>; incidents?: Record<string, string>[]; prepared_by?: string };
   saved_at: string;
 };
 

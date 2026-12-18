@@ -36,33 +36,49 @@ def resolve_target(period, indicator, district_id, targets, cfg, today):
     smallest enclosing period that has one (SUM targets are pro-rated; AVG,
     LAST and MAX targets apply as-is). For a period still in progress, SUM
     targets are pro-rated to the elapsed part so mid-period scores are fair.
+
+    A per-day target ("Daily Target" on the paper form, stored on an EFY key)
+    means value x working days for SUM indicators, and the value itself
+    otherwise. If the fiscal year has none, the latest earlier year's applies,
+    so daily targets carry forward until leadership changes them.
+    `targets` maps (indicator_id, district_id, period_key) -> (value, per_day).
     """
-    exact = targets.get((indicator.id, district_id, period.key))
-    source, value = (period, exact) if exact is not None else (None, None)
-    if value is None:
+    hit = targets.get((indicator.id, district_id, period.key))
+    source = period if hit is not None else None
+    if hit is None:
         for ptype in _PARENT_TYPES[period.type]:
             for cal in ([P.GC] if ptype == P.WEEK else [period.calendar, *[c for c in P.CALENDARS
                                                                            if c != period.calendar]]):
                 parent = P.period_for(period.start, ptype, cal)
                 v = targets.get((indicator.id, district_id, parent.key))
                 if v is not None:
-                    source, value = parent, v
+                    source, hit = parent, v
                     break
-            if value is not None:
+            if hit is not None:
                 break
-    if value is None:
+    if hit is None:
+        efy = P.efy_of(period.start)
+        for year in range(efy - 1, efy - 6, -1):
+            v = targets.get((indicator.id, district_id, f"EFY{year}"))
+            if v is not None and v[1]:
+                source, hit = None, v
+                break
+    if hit is None:
         return None
+    value, per_day = hit
     if indicator.aggregation != Aggregation.SUM:
         return value
-    total = _span_units(source, indicator, cfg)
     covered = _span_units(period, indicator, cfg, until=today if period.end > today else None)
+    if per_day:
+        return (Decimal(value) * Decimal(covered)).quantize(Decimal("0.0001"))
+    total = _span_units(source, indicator, cfg)
     if total == 0:
         return None
     return (Decimal(value) * Decimal(covered) / Decimal(total)).quantize(Decimal("0.0001"))
 
 
 def _load_targets(district_ids):
-    return {(t.indicator_id, t.district_id, t.period_key): t.value
+    return {(t.indicator_id, t.district_id, t.period_key): (t.value, t.per_day)
             for t in Target.objects.filter(district_id__in=district_ids)}
 
 

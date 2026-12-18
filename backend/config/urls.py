@@ -5,6 +5,7 @@ from apps.accounts.delegation import DelegationView
 from apps.accounts.manage import AccountActionView, AccountListView
 from apps.analytics import views as an
 from apps.audit import views as audit
+from apps.catalog.views import TargetView
 from apps.common.admin_site import site as admin_site
 from apps.notifications.views import MyNotificationsView
 from apps.ops.views import StorageStatusView
@@ -24,6 +25,7 @@ api = [
     path("delegations/", DelegationView.as_view()),
     path("accounts/", AccountListView.as_view()),
     path("accounts/<int:pk>/", AccountActionView.as_view()),
+    path("targets/", TargetView.as_view()),
     # officer
     path("forms/", sub.FormView.as_view()),
     path("submissions/", sub.SubmitView.as_view()),

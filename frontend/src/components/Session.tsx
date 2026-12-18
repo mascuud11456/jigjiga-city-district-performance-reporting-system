@@ -90,7 +90,8 @@ function Nav() {
   if (!user) return null;
   const links: [string, Key][] = user.role === "officer"
     ? [["/submit", "nav_submit"], ["/receipts", "nav_receipts"]]
-    : [["/dashboard", "nav_dashboard"], ["/reports", "nav_reports"], ["/corrections", "nav_corrections"]];
+    : [["/dashboard", "nav_dashboard"], ["/daily", "nav_daily"], ["/reports", "nav_reports"],
+      ["/corrections", "nav_corrections"], ["/targets", "nav_targets"]];
   if (user.role !== "officer") links.push(["/accounts", "nav_accounts"]);
   if (user.role === "admin" || user.role === "mayor") links.push(["/administration", "nav_admin"]);
   return (

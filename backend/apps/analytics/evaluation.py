@@ -128,6 +128,8 @@ def evaluate_period(period: P.Period, now=None):
                                completeness=r["completeness"]) for r in results]
         scoring.rank(rows)
 
+        # Districts closed since the last run must not keep a place in the ranking.
+        Evaluation.objects.filter(period_key=period.key).exclude(district__in=districts).delete()
         prev = {e.district_id: e for e in Evaluation.objects.filter(period_key=P.previous(period).key)}
         saved = []
         for row in rows:

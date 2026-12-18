@@ -161,6 +161,16 @@ const D = {
   acc_never: { so: "Weli ma galin", am: "ገና አልገባም", en: "Never" },
   acc_mismatch: { so: "Labada password isku mid ma aha.", am: "ሁለቱ የይለፍ ቃላት አይመሳሰሉም።", en: "The two passwords do not match." },
   acc_show_closed: { so: "Tus akoonnada xiran", am: "የተዘጉትን አሳይ", en: "Show closed accounts" },
+  // dashboard
+  dash_reported: { so: "Xogta la soo gudbiyay", am: "የቀረበ መረጃ", en: "Reported figures" },
+  dash_reported_sub: { so: "Wadarta magaalada iyo qaybta degmo kasta, muddada la doortay", am: "የከተማው ድምርና የእያንዳንዱ ወረዳ ድርሻ በተመረጠው ወቅት", en: "City total and each district's share for the selected period" },
+  dash_reports: { so: "Warbixinnada muddadan", am: "በዚህ ወቅት የቀረቡ ሪፖርቶች", en: "Reports this period" },
+  dash_updated: { so: "La cusboonaysiiyay", am: "የታደሰው", en: "Updated" },
+  dash_best: { so: "Degmada ugu sarreysa", am: "ቀዳሚ ወረዳ", en: "Top district" },
+  dash_districts: { so: "Degmooyinka", am: "ወረዳዎች", en: "Districts" },
+  dash_no_data: { so: "Weli xog lama soo gudbin muddadan.", am: "በዚህ ወቅት እስካሁን መረጃ አልቀረበም።", en: "No data reported for this period yet." },
+  dash_click: { so: "Riix degmo si aad u aragto faahfaahinteeda", am: "ዝርዝሩን ለማየት ወረዳ ይጫኑ", en: "Click a district for details" },
+  dash_avg: { so: "celcelis", am: "አማካይ", en: "average" },
 } as const;
 
 export const BANDS: Record<string, Record<Lang, string>> = {

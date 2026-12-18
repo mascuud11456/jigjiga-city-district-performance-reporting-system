@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { BandBadge, Bar, colorFor, heat, TrendChart } from "@/components/Charts";
+import { BandBadge, Bar, colorFor, compact, DistrictBars, heat, Ring, TrendChart } from "@/components/Charts";
 import { RequireRole } from "@/components/Session";
 import { api, ApiError, downloadSigned } from "@/lib/api";
 import { BANDS, pick, useI18n, type Key } from "@/lib/i18n";
@@ -19,6 +19,10 @@ type Dash = {
   sectors: { sector: { id: number; code: string; name: Named }; districts: Record<string, string> }[];
   trend: { period: string; label: string; values: Record<string, string> }[];
   alerts: { level: string; type: string; district?: District; value?: string | number }[];
+  totals: { id: number; code: string; name: Named; unit: string; aggregation: string; total: string | null;
+    sector: { id: number; code: string; name: Named }; districts: Record<string, string>; reports: number }[];
+  reports_in_period: number; expected_reports: number; computed_at: string | null;
+  bands: { min: number; code: string; color: string }[];
 };
 
 const TYPES: [string, Key][] = [["DAY", "day"], ["WEEK", "week"], ["MONTH", "month"], ["QUARTER", "quarter"], ["YEAR", "year"]];
@@ -134,43 +138,99 @@ function Dashboard() {
       {err && <p role="alert" className="rounded bg-red-50 p-3 text-sm text-red-800">{err}</p>}
       {!data ? <p className="text-slate-500">{t("loading")}</p> : (
         <>
-          <p className="text-sm text-slate-600">{data.period.label} · {data.period.start} – {data.period.end}</p>
+          <Hero data={data} />
 
-          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <Kpi label={t("avg_composite")} value={`${data.kpis.avg_composite}%`} sub={BANDS[data.kpis.avg_band]?.[lang]} />
-            <Kpi label={t("timeliness")} value={`${data.kpis.avg_timeliness}%`} />
-            <Kpi label={t("completeness")} value={`${data.kpis.avg_completeness}%`} />
-            <Kpi label={t("submitted_today")} value={`${data.kpis.submitted_today} / ${data.kpis.districts}`} />
-            <Kpi label={t("below_60")} value={String(data.kpis.below_threshold)} warn={data.kpis.below_threshold > 0} />
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Kpi icon="🎯" label={t("performance")} value={Number(data.ranking.length ? avgOf(data.ranking, "performance") : 0)} />
+            <Kpi icon="⏱" label={t("timeliness")} value={Number(data.kpis.avg_timeliness)} />
+            <Kpi icon="✅" label={t("completeness")} value={Number(data.kpis.avg_completeness)} />
+            <div className={`card flex items-center gap-4 ${data.kpis.below_threshold ? "border-red-200 bg-red-50/40" : ""}`}>
+              <span className="grid h-12 w-12 place-items-center rounded-full bg-red-100 text-xl" aria-hidden>⚠</span>
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("below_60")}</p>
+                <p className={`text-3xl font-bold tabular-nums ${data.kpis.below_threshold ? "text-red-700" : "text-slate-900"}`}>
+                  {data.kpis.below_threshold}<span className="text-base font-medium text-slate-500"> / {data.kpis.districts}</span></p>
+              </div>
+            </div>
+          </section>
+
+          <section>
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2>{t("dash_districts")}</h2>
+              <span className="text-xs text-slate-500">{t("dash_click")}</span>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {data.ranking.map((r) => {
+                const st = data.today.districts.find((d) => d.district.id === r.district.id);
+                const s = st ? STATUS[st.status] : null;
+                const medal = ["🥇", "🥈", "🥉"][r.rank - 1];
+                return (
+                  <button key={r.district.id} onClick={() => setDrill({ district: r.district })}
+                    className="card relative overflow-hidden text-left transition hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <span className="absolute inset-x-0 top-0 h-1.5" style={{ background: colorFor(r.district.number) }} />
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-500">#{r.rank} {medal}</p>
+                        <p className="font-semibold text-brand-900">{pick(r.district.name, lang)}</p>
+                      </div>
+                      <span className="text-xs">{r.rank_change == null || r.rank_change === 0 ? <span className="text-slate-400">=</span>
+                        : r.rank_change > 0 ? <span className="text-green-700">▲{r.rank_change}</span> : <span className="text-red-700">▼{-r.rank_change}</span>}</span>
+                    </div>
+                    <div className="my-3 flex justify-center">
+                      <Ring value={Number(r.composite)} color={r.color} size={104} stroke={10} sub={BANDS[r.band]?.[lang]} />
+                    </div>
+                    <dl className="space-y-1.5 text-xs">
+                      {([["performance", r.performance], ["timeliness", r.timeliness], ["completeness", r.completeness]] as [Key, string][]).map(([k, v]) => (
+                        <div key={k}>
+                          <div className="flex justify-between"><dt className="text-slate-500">{t(k)}</dt><dd className="font-medium tabular-nums">{Number(v).toFixed(0)}%</dd></div>
+                          <Bar value={Number(v)} max={100} color={colorFor(r.district.number)} />
+                        </div>
+                      ))}
+                    </dl>
+                    {s && <p className={`badge mt-3 ${s.cls}`}><span aria-hidden>{s.icon}</span>{t(s.key)}</p>}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="card">
+            <h2>{t("dash_reported")}</h2>
+            <p className="mb-4 text-sm text-slate-500">{t("dash_reported_sub")} · {data.period.label}</p>
+            {data.totals.every((x) => x.total == null) ? (
+              <p className="rounded-lg bg-slate-50 p-6 text-center text-slate-500">{t("dash_no_data")}</p>
+            ) : (
+              <div className="space-y-6">
+                {groupBySector(data.totals).map((g) => (
+                  <div key={g.code}>
+                    <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-brand-700">{pick(g.name, lang)}</h3>
+                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                      {g.items.map((i) => (
+                        <div key={i.id} className="rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4">
+                          <p className="text-sm text-slate-600">{pick(i.name, lang)}</p>
+                          <p className="mb-3 mt-1 text-2xl font-bold tabular-nums text-brand-900" title={i.total ?? ""}>
+                            {i.total == null ? "–" : compact(Number(i.total))}
+                            <span className="ml-1 text-sm font-medium text-slate-500">{i.unit === "count" ? "" : i.unit}{i.aggregation === "AVG" ? ` (${t("dash_avg")})` : ""}</span>
+                          </p>
+                          <DistrictBars unit={i.unit} rows={districts.map((d) => ({ id: String(d.id), name: pick(d.name, lang),
+                            color: colorFor(d.number), value: i.districts[d.id] != null ? Number(i.districts[d.id]) : null }))} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="grid gap-6 lg:grid-cols-3">
-            <div className="card lg:col-span-3">
-              <h2 className="mb-3">{t("ranking")}</h2>
-              <div className="overflow-x-auto">
-                <table className="tbl">
-                  <thead><tr><th>{t("rank")}</th><th>{t("district")}</th><th className="num">{t("performance")}</th>
-                    <th className="num">{t("timeliness")}</th><th className="num">{t("completeness")}</th>
-                    <th className="num">{t("composite")}</th><th>{t("band")}</th><th>{t("change")}</th></tr></thead>
-                  <tbody>
-                    {data.ranking.map((r) => (
-                      <tr key={r.district.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setDrill({ district: r.district })}>
-                        <td className="font-semibold">{r.rank}</td>
-                        <td className="min-w-[13rem]"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colorFor(r.district.number) }} />
-                          {pick(r.district.name, lang)}</td>
-                        <td className="num">{r.performance}</td><td className="num">{r.timeliness}</td>
-                        <td className="num">{r.completeness}</td>
-                        <td className="num"><div className="font-semibold">{r.composite}</div><Bar value={Number(r.composite)} color={r.color} /></td>
-                        <td><BandBadge band={r.band} color={r.color} lang={lang} /></td>
-                        <td>{r.rank_change == null ? "–" : r.rank_change > 0 ? <span className="text-green-700">▲ {r.rank_change}</span>
-                          : r.rank_change < 0 ? <span className="text-red-700">▼ {-r.rank_change}</span> : "="}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {trend && (
+              <div className="card lg:col-span-2">
+                <h2 className="mb-3">{t("trend")}</h2>
+                <TrendChart labels={trend.labels} series={trend.series} tableLabel={t("table_view")} />
               </div>
-            </div>
-            <div className="grid gap-6 md:grid-cols-2 lg:col-span-3">
+            )}
+            <div className="space-y-6">
               <div className="card">
                 <h2 className="mb-3">{t("today_status")} <span className="text-sm font-normal text-slate-500">{data.today.date}</span></h2>
                 <ul className="space-y-2">
@@ -178,7 +238,7 @@ function Dashboard() {
                     const s = STATUS[d.status];
                     return (
                       <li key={d.district.id} className="flex items-center justify-between text-sm">
-                        <span>{pick(d.district.name, lang)}</span>
+                        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: colorFor(d.district.number) }} />{pick(d.district.name, lang)}</span>
                         <span className={`badge ${s.cls}`}><span aria-hidden>{s.icon}</span>{t(s.key)}</span>
                       </li>
                     );
@@ -188,7 +248,7 @@ function Dashboard() {
               <div className="card">
                 <h2 className="mb-3">{t("alerts")}</h2>
                 {data.alerts.length === 0 ? <p className="text-sm text-slate-500">{t("none")}</p> : (
-                  <ul className="space-y-1.5 text-sm">
+                  <ul className="max-h-72 space-y-1.5 overflow-y-auto text-sm">
                     {data.alerts.map((a, i) => (
                       <li key={i} className={`rounded px-2 py-1 ${a.level === "danger" ? "bg-red-50 text-red-900" : a.level === "warning" ? "bg-amber-50 text-amber-900" : "bg-blue-50 text-blue-900"}`}>
                         {a.level === "danger" ? "⛔" : a.level === "warning" ? "⚠" : "ℹ"} {a.district ? pick(a.district.name, lang) + ": " : ""}
@@ -202,12 +262,31 @@ function Dashboard() {
             </div>
           </section>
 
-          {trend && (
-            <section className="card">
-              <h2 className="mb-3">{t("trend")}</h2>
-              <TrendChart labels={trend.labels} series={trend.series} tableLabel={t("table_view")} />
-            </section>
-          )}
+          <section className="card">
+            <h2 className="mb-3">{t("ranking")}</h2>
+            <div className="overflow-x-auto">
+              <table className="tbl">
+                <thead><tr><th>{t("rank")}</th><th>{t("district")}</th><th className="num">{t("performance")}</th>
+                  <th className="num">{t("timeliness")}</th><th className="num">{t("completeness")}</th>
+                  <th className="num">{t("composite")}</th><th>{t("band")}</th><th>{t("change")}</th></tr></thead>
+                <tbody>
+                  {data.ranking.map((r) => (
+                    <tr key={r.district.id} className="cursor-pointer hover:bg-slate-50" onClick={() => setDrill({ district: r.district })}>
+                      <td className="font-semibold">{r.rank}</td>
+                      <td className="min-w-[13rem]"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: colorFor(r.district.number) }} />
+                        {pick(r.district.name, lang)}</td>
+                      <td className="num">{r.performance}</td><td className="num">{r.timeliness}</td>
+                      <td className="num">{r.completeness}</td>
+                      <td className="num"><div className="font-semibold">{r.composite}</div><Bar value={Number(r.composite)} color={r.color} /></td>
+                      <td><BandBadge band={r.band} color={r.color} lang={lang} /></td>
+                      <td>{r.rank_change == null ? "–" : r.rank_change > 0 ? <span className="text-green-700">▲ {r.rank_change}</span>
+                        : r.rank_change < 0 ? <span className="text-red-700">▼ {-r.rank_change}</span> : "="}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
           <section className="card overflow-x-auto">
             <h2 className="mb-3">{t("sector_cmp")}</h2>
@@ -230,7 +309,7 @@ function Dashboard() {
             </table>
           </section>
 
-          {drill && <Drilldown period={data.period.key} state={drill} setState={setDrill} />}
+          {drill && <div ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "start" })}><Drilldown period={data.period.key} state={drill} setState={setDrill} /></div>}
         </>
       )}
     </div>
@@ -241,12 +320,76 @@ function Filter({ label, children }: { label: string; children: React.ReactNode 
   return <label className="block text-xs text-slate-500"><span>{label}</span>{children}</label>;
 }
 
-function Kpi({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
+function avgOf(rows: RankRow[], f: "performance" | "timeliness" | "completeness") {
+  return (rows.reduce((a, r) => a + Number(r[f]), 0) / rows.length).toFixed(2);
+}
+
+function groupBySector(items: Dash["totals"]) {
+  const g = new Map<string, { code: string; name: Named; items: Dash["totals"] }>();
+  for (const i of items) {
+    if (!g.has(i.sector.code)) g.set(i.sector.code, { code: i.sector.code, name: i.sector.name, items: [] });
+    g.get(i.sector.code)!.items.push(i);
+  }
+  return [...g.values()];
+}
+
+function Hero({ data }: { data: Dash }) {
+  const { t, lang } = useI18n();
+  const avg = Number(data.kpis.avg_composite);
+  const color = data.bands.find((b) => b.code === data.kpis.avg_band)?.color || "#257de0";
+  const pctReports = data.expected_reports ? Math.min(100, (data.reports_in_period / data.expected_reports) * 100) : 0;
   return (
-    <div className={`card ${warn ? "border-red-200" : ""}`}>
-      <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
-      <p className={`mt-1 text-3xl font-bold tabular-nums ${warn ? "text-red-700" : "text-brand-900"}`}>{value}</p>
-      {sub && <p className="text-sm text-slate-600">{sub}</p>}
+    <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-brand-900 via-brand-700 to-brand-600 p-6 text-white shadow-lg">
+      <div className="grid items-center gap-6 md:grid-cols-[auto_1fr_1fr]">
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="rounded-full bg-white/10 p-2"><Ring value={avg} color={color} track="rgba(255,255,255,.18)" size={136} stroke={13} light sub={BANDS[data.kpis.avg_band]?.[lang]} /></div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-100">{t("avg_composite")}</p>
+            <p className="text-2xl font-bold">{data.period.label}</p>
+            <p className="text-sm text-blue-100">{data.period.start} – {data.period.end}</p>
+            {data.computed_at && <p className="mt-1 text-xs text-blue-200">{t("dash_updated")}: {new Date(data.computed_at).toLocaleString("en-GB", { timeZone: "Africa/Addis_Ababa", dateStyle: "short", timeStyle: "short" })}</p>}
+          </div>
+        </div>
+        <div className="space-y-4">
+          <div>
+            <div className="flex justify-between text-sm"><span className="text-blue-100">{t("dash_reports")}</span>
+              <b className="tabular-nums">{data.reports_in_period} / {data.expected_reports}</b></div>
+            <div className="mt-1 h-2.5 rounded-full bg-white/15"><div className="h-2.5 rounded-full bg-white" style={{ width: `${pctReports}%` }} /></div>
+          </div>
+          <div>
+            <div className="flex justify-between text-sm"><span className="text-blue-100">{t("submitted_today")}</span>
+              <b className="tabular-nums">{data.kpis.submitted_today} / {data.kpis.districts}</b></div>
+            <div className="mt-1 flex gap-1.5">
+              {data.today.districts.map((d) => (
+                <span key={d.district.id} title={pick(d.district.name, lang)}
+                  className={`h-2.5 flex-1 rounded-full ${["submitted", "late"].includes(d.status) ? "bg-emerald-300" : "bg-white/20"}`} />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl bg-white/10 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-blue-100">🏆 {t("dash_best")}</p>
+          {data.ranking[0] && Number(data.ranking[0].composite) > 0 ? (
+            <>
+              <p className="mt-1 text-2xl font-bold">{pick(data.ranking[0].district.name, lang)}</p>
+              <p className="text-sm text-blue-100">{t("composite")}: <b className="text-white">{data.ranking[0].composite}%</b> · {BANDS[data.ranking[0].band]?.[lang]}</p>
+            </>
+          ) : <p className="mt-1 text-blue-100">–</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Kpi({ icon, label, value }: { icon: string; label: string; value: number }) {
+  return (
+    <div className="card flex items-center gap-4">
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-brand-50 text-xl" aria-hidden>{icon}</span>
+      <div className="flex-1">
+        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+        <p className="text-3xl font-bold tabular-nums text-brand-900">{value.toFixed(1)}%</p>
+        <Bar value={value} max={100} />
+      </div>
     </div>
   );
 }

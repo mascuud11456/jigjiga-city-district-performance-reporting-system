@@ -125,3 +125,51 @@ export function Bar({ value, max = 120, color = "#257de0" }: { value: number; ma
     </div>
   );
 }
+
+/** Ring gauge for one score (0–100). The number and band name are printed, so colour is never alone. */
+export function Ring({ value, color, size = 120, stroke = 12, track = "#e2e8f0", label, sub, light }: {
+  value: number; color: string; size?: number; stroke?: number; track?: string; label?: string; sub?: string; light?: boolean;
+}) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  const pct = Math.max(0, Math.min(100, value));
+  return (
+    <div className="relative inline-grid place-items-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+        {pct > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={`${(pct / 100) * c} ${c}`} style={{ transition: "stroke-dasharray .6s ease" }} />}
+      </svg>
+      <div className="absolute text-center leading-tight">
+        <div className={`font-bold tabular-nums ${light ? "text-white" : "text-slate-900"}`} style={{ fontSize: size / 4.6 }}>
+          {label ?? `${value.toFixed(1)}%`}</div>
+        {sub && <div className={`text-[11px] ${light ? "text-blue-100" : "text-slate-500"}`}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Compact number for big totals (1.2M); the full value goes in the title attribute. */
+export const compact = (n: number) =>
+  Math.abs(n) >= 10000 ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n)
+    : n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+
+/** Horizontal bars, one per district, direct-labelled with the name and value (no legend needed). */
+export function DistrictBars({ rows, unit }: { rows: { id: string; name: string; color: string; value: number | null }[]; unit?: string }) {
+  const max = Math.max(1, ...rows.map((r) => r.value ?? 0));
+  return (
+    <ul className="space-y-1.5">
+      {rows.map((r) => (
+        <li key={r.id} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-2 text-xs"
+          title={`${r.name}: ${r.value == null ? "–" : r.value.toLocaleString("en-US")} ${unit ?? ""}`}>
+          <span className="truncate text-slate-600">{r.name}</span>
+          <span className="h-2 rounded-full bg-slate-100">
+            {r.value != null && r.value > 0 && (
+              <span className="block h-2 rounded-full" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: r.color }} />
+            )}
+          </span>
+          <span className="w-14 text-right font-medium tabular-nums text-slate-800">{r.value == null ? "–" : compact(r.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}

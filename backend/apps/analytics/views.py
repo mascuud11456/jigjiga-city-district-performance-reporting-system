@@ -1,6 +1,8 @@
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
+from django.db.models import Max
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -32,9 +34,29 @@ def resolve_period(request, default_type=P.MONTH):
     return P.period_for(_today(), request.query_params.get("type", default_type), cal)
 
 
+def is_stale(period, qs):
+    """
+    Saved scores are out of date when a submission (or an approved correction) for the
+    period arrived after they were computed, or, for a period still running, when they
+    are over an hour old (timeliness changes as deadlines pass). This keeps the
+    dashboard right even if the hourly background job is late or not running.
+    """
+    computed = [e.computed_at for e in qs]
+    if not computed:
+        return True
+    oldest = min(computed)
+    latest = (Submission.objects.filter(report_date__gte=period.start, report_date__lte=period.end)
+              .aggregate(m=Max("submitted_at"))["m"])
+    if latest and latest > oldest:
+        return True
+    return period.end >= _today() and timezone.now() - oldest > timedelta(hours=1)
+
+
 def get_evaluations(period, refresh=False):
-    qs = Evaluation.objects.filter(period_key=period.key).select_related("district")
-    if refresh or not qs.exists():
+    saved = Evaluation.objects.filter(period_key=period.key).select_related("district")
+    qs = [e for e in saved if e.district.is_active]
+    closed = len(qs) != len(saved)  # a district was closed since the scores were saved
+    if refresh or closed or is_stale(period, qs):
         run_aggregation(period.start, min(period.end, _today()))
         evaluate_period(period)
         qs = Evaluation.objects.filter(period_key=period.key).select_related("district")
@@ -98,6 +120,35 @@ def sector_comparison(evals, lang_names=True):
     return sorted(out, key=lambda x: x["sector"]["code"])
 
 
+def totals(period):
+    """What was actually reported in the period: each active indicator's figure per district and city-wide."""
+    inds = list(Indicator.objects.filter(is_active=True, sector__is_active=True).select_related("sector"))
+    per = defaultdict(dict)
+    for a in Aggregate.objects.filter(period_key=period.key, indicator__in=inds).only(
+            "indicator_id", "district_id", "value", "count"):
+        if a.value is not None:
+            per[a.indicator_id][str(a.district_id)] = (a.value, a.count)
+    out = []
+    for i in inds:
+        vals = per.get(i.id, {})
+        nums = [v for v, _ in vals.values()]
+        if not nums:
+            city = None
+        elif i.aggregation == "AVG":
+            city = sum(nums) / len(nums)
+        elif i.aggregation == "MAX":
+            city = max(nums)
+        else:
+            city = sum(nums)
+        out.append({"id": i.id, "code": i.code, "name": district_name(i), "unit": i.unit,
+                    "direction": i.direction, "aggregation": i.aggregation,
+                    "sector": {"id": i.sector_id, "code": i.sector.code, "name": district_name(i.sector)},
+                    "total": None if city is None else scoring.q2(city),
+                    "districts": {d: scoring.q2(v) for d, (v, _) in vals.items()},
+                    "reports": sum(c for _, c in vals.values())})
+    return out
+
+
 def trend(period, n=6):
     """Composite per district for the last n periods of the same type (oldest first)."""
     ps = [period]
@@ -105,10 +156,11 @@ def trend(period, n=6):
         ps.insert(0, P.previous(ps[0]))
     series = []
     for p in ps:
-        evals = Evaluation.objects.filter(period_key=p.key)
-        if not evals.exists() and p.start <= _today():
+        evals = list(Evaluation.objects.filter(period_key=p.key, district__is_active=True))
+        if p.start <= _today() and is_stale(p, evals):
+            run_aggregation(p.start, min(p.end, _today()))
             evaluate_period(p)
-            evals = Evaluation.objects.filter(period_key=p.key)
+            evals = list(Evaluation.objects.filter(period_key=p.key))
         series.append({"period": p.key, "label": p.label(), "values": {str(e.district_id): e.composite
                                                                        for e in evals}})
     return series
@@ -133,6 +185,11 @@ class DashboardView(APIView):
             if sector_filter:
                 sectors = [s for s in sectors if str(s["sector"]["id"]) == sector_filter]
             trend_data = trend(period, int(request.query_params.get("n", 6)))
+            reported = totals(period)
+            if sector_filter:
+                reported = [r for r in reported if str(r["sector"]["id"]) == sector_filter]
+            reports_in_period = Submission.objects.filter(is_current=True, report_date__gte=period.start,
+                                                          report_date__lte=period.end).count()
             today = today_status(cfg)
             open_corrections = CorrectionRequest.objects.filter(
                 status__in=["REQUESTED", "REOPENED", "PENDING_APPROVAL"]).count()
@@ -169,6 +226,9 @@ class DashboardView(APIView):
                 "best": ranking[0]["district"] if ranking else None,
             },
             "today": today, "ranking": ranking_view, "sectors": sectors, "trend": trend_data, "alerts": alerts,
+            "totals": reported, "reports_in_period": reports_in_period,
+            "expected_reports": sum(e.expected_submissions for e in evals),
+            "computed_at": max((e.computed_at for e in evals), default=None),
             "bands": cfg.bands,
         })
 

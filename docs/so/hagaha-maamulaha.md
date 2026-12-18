@@ -135,13 +135,3 @@ docker compose run --rm --no-deps --entrypoint rsync -v jca-dprs_objectdata:/res
 | Lifaaqyada waa la diidayaa dhammaan | Hubi adeegga `clamav` (wuxuu xiraa marka uu dhinto). |
 | Warbixinta PDF-ku ma soo baxdo | `docker compose logs backend` |
 | Diskigu waa buuxsamayaa | Eeg **Kaydka**; tirtir backup-yada duugoobay ee goobta kale; ballaari diskiga. |
-
-## Warbixinta maalinlaha ah ee rasmiga ah (Dakhli, Nabadgelyo, Xaalado degdeg ah)
-
-1. Hal mar oo keliya, geli liiska rasmiga ah:
-   `docker compose exec backend python manage.py load_catalog`
-   (tilmaamayaashii tijaabada ahaa waa la xirayaa, lama tirtirayo).
-2. Bogga **Hadafyada**: geli hadafka hal maalin shaqo ee degmo kasta. Nidaamku wuxuu xisaabinayaa
-   toddobaadka, bisha, rubuca iyo sannadka. Sannad cusub haddii aan wax la gelin, kii hore ayaa sii socda.
-3. Saraakiisha degmooyinku waxay buuxiyaan 6-da qaybood maalin kasta (bogga **Gudbi Xogta**).
-4. Duqa, ku-xigeenka iyo maamulaha: bogga **Warbixinnada Maalinlaha** → dooro taariikh → **Eeg warbixinta** → **Daabac**.

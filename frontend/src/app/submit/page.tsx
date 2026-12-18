@@ -1,7 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { DailySummary, IncidentRegister, ReportSections, type Incident, type ReportSector } from "@/components/DailyReport";
 import { RequireRole, useSession } from "@/components/Session";
 import { api, ApiError } from "@/lib/api";
 import { formatEthiopian, todayEAT } from "@/lib/ethcal";
@@ -14,7 +13,7 @@ type Indicator = {
   sector: { code: string; name_so: string; name_am: string; name_en: string };
 };
 type Form = { form_type: string; slot: string; deadline: string; already_submitted: boolean; receipt_no: string | null;
-  indicators: Indicator[]; backfill_days: number; sectors: ReportSector[]; available_forms: string[]; prepared_by: string };
+  indicators: Indicator[]; backfill_days: number };
 
 const FORMS: [string, Key][] = [["DAILY", "form_daily"], ["WEEKLY", "form_weekly"], ["MONTHLY", "form_monthly"]];
 
@@ -31,9 +30,6 @@ function SubmitForm() {
   const [values, setValues] = useState<Record<string, string>>({});
   const [comments, setComments] = useState("");
   const [challenges, setChallenges] = useState("");
-  const [remarks, setRemarks] = useState<Record<string, string>>({});
-  const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [preparedBy, setPreparedBy] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [result, setResult] = useState<{ receipt: any; warnings: string[] } | null>(null);
@@ -44,15 +40,21 @@ function SubmitForm() {
 
   const refreshDrafts = useCallback(() => listDrafts().then(setDrafts).catch(() => setDrafts([])), []);
 
-  useEffect(() => { setForm(null); }, [formType]);
   useEffect(() => {
-    // Re-read when the date changes: the "Daily target" column depends on the day.
-    api<Form>(`/api/forms/?form_type=${formType}&date=${date}`).then((f) => {
-      setForm(f);
-      setPreparedBy((p) => p || f.prepared_by || "");
-    }).catch(() => setMsg({ kind: "error", text: t("error") }));
-  }, [formType, date, t]);
+    setForm(null);
+    api<Form>(`/api/forms/?form_type=${formType}`).then(setForm).catch(() => setMsg({ kind: "error", text: t("error") }));
+  }, [formType, t]);
   useEffect(() => { refreshDrafts(); }, [refreshDrafts]);
+
+  const grouped = useMemo(() => {
+    const g = new Map<string, { name: string; items: Indicator[] }>();
+    for (const i of form?.indicators || []) {
+      const k = i.sector.code;
+      if (!g.has(k)) g.set(k, { name: pick({ so: i.sector.name_so, am: i.sector.name_am, en: i.sector.name_en }, lang), items: [] });
+      g.get(k)!.items.push(i);
+    }
+    return [...g.values()];
+  }, [form, lang]);
 
   const minDate = useMemo(() => {
     const d = new Date(todayEAT());
@@ -70,29 +72,16 @@ function SubmitForm() {
       else if ((i.min_value !== null && n < Number(i.min_value)) || (i.max_value !== null && n > Number(i.max_value)))
         e[i.id] = `${i.min_value ?? "-∞"} – ${i.max_value ?? "∞"}`;
     }
-    incidents.forEach((row, k) => {
-      const used = Object.entries(row).some(([f, v]) => f !== "status" && v.trim());
-      if (used && !row.type.trim()) e[`incidents.${k}.type`] = t("required");
-    });
     setErrors(e);
-    if (Object.keys(e).length) setMsg({ kind: "error", text: `${t("required")}: ${Object.keys(e).length}` });
     return Object.keys(e).length === 0;
   }
 
-  const draft = (): Draft => {
-    // Emergency counts left empty mean "none today".
-    const filled = { ...values };
-    for (const s of form?.sectors || []) {
-      if (s.layout !== "MATRIX") continue;
-      for (const i of s.indicators) if (!i.required && !filled[i.id]?.trim()) filled[i.id] = "0";
-    }
-    return { client_uuid: uuid, form_type: formType, report_date: date, values: filled, comments, challenges,
-      details: { remarks, incidents, prepared_by: preparedBy }, saved_at: new Date().toISOString() };
-  };
+  const draft = (): Draft => ({ client_uuid: uuid, form_type: formType, report_date: date, values, comments, challenges,
+    saved_at: new Date().toISOString() });
 
   async function send(d: Draft, attachment?: File | null) {
     const payload = { form_type: d.form_type, report_date: d.report_date, values: d.values, comments: d.comments,
-      challenges: d.challenges, details: d.details, client_uuid: d.client_uuid };
+      challenges: d.challenges, client_uuid: d.client_uuid };
     if (attachment) {
       const fd = new FormData();
       fd.append("payload", JSON.stringify(payload));
@@ -113,7 +102,6 @@ function SubmitForm() {
       await deleteDraft(d.client_uuid).catch(() => {});
       setResult(r);
       setValues({}); setComments(""); setChallenges(""); setFile(null); setUuid(newUuid());
-      setRemarks({}); setIncidents([]);
       refreshDrafts();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -165,17 +153,16 @@ function SubmitForm() {
     <form onSubmit={onSubmit} className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t("office")}</p>
-          <h1>{formType === "DAILY" ? t("rep_title") : t("nav_submit")}</h1>
+          <h1>{t("nav_submit")}</h1>
           <p className="text-sm text-slate-600">{t("district")}: <b>{pick(user?.district?.name as any, lang)}</b></p>
         </div>
-        {(form?.available_forms?.length ?? 0) > 1 && <div className="flex gap-1 rounded-lg bg-slate-200 p-1" role="tablist">
-          {FORMS.filter(([code]) => form!.available_forms.includes(code)).map(([code, key]) => (
+        <div className="flex gap-1 rounded-lg bg-slate-200 p-1" role="tablist">
+          {FORMS.map(([code, key]) => (
             <button key={code} type="button" role="tab" aria-selected={formType === code}
               className={`rounded-md px-3 py-1.5 text-sm ${formType === code ? "bg-white font-semibold shadow" : "text-slate-600"}`}
               onClick={() => setFormType(code)}>{t(key)}</button>
           ))}
-        </div>}
+        </div>
       </div>
 
       {drafts.length > 0 && (
@@ -205,45 +192,36 @@ function SubmitForm() {
         </div>
       </div>
 
-      {!form ? <p className="text-slate-500">{t("loading")}</p> : (
-        <>
-          <ReportSections sectors={form.sectors} values={values} remarks={remarks} errors={errors}
-            onValue={(id, v) => setValues((x) => ({ ...x, [id]: v }))}
-            onRemark={(k, v) => setRemarks((x) => ({ ...x, [k]: v }))} />
-          {formType === "DAILY" && (
-            <>
-              <IncidentRegister n={form.sectors.length + 1} incidents={incidents} onChange={setIncidents} errors={errors} />
-              <DailySummary n={form.sectors.length + 2} sectors={form.sectors} values={values}
-                critical={challenges} onCritical={setChallenges} />
-            </>
-          )}
-          <section className="card">
-            <h2 className="mb-3">{formType === "DAILY" ? `${form.sectors.length + 3}. ` : ""}{t("appr_title")}</h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="label" htmlFor="prepared">{t("appr_prepared")} – {t("appr_name")}</label>
-                <input id="prepared" className="input" maxLength={120} value={preparedBy} onChange={(e) => setPreparedBy(e.target.value)} />
+      {!form ? <p className="text-slate-500">{t("loading")}</p> : grouped.map((g) => (
+        <fieldset key={g.name} className="card">
+          <legend className="px-1 text-base font-semibold text-brand-900">{g.name}</legend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {g.items.map((i) => (
+              <div key={i.id}>
+                <label className="label" htmlFor={`v${i.id}`}>
+                  {pick({ so: i.name_so, am: i.name_am, en: i.name_en }, lang)}{" "}
+                  <span className="font-normal text-slate-500">({i.unit})</span>
+                  {i.required && <span className="ml-1 text-red-600" title={t("required")}>*</span>}
+                </label>
+                <input id={`v${i.id}`} className={`input ${errors[i.id] ? "border-red-500" : ""}`} inputMode="decimal"
+                  value={values[i.id] ?? ""} aria-invalid={!!errors[i.id]}
+                  onChange={(e) => setValues({ ...values, [i.id]: e.target.value.replace(",", ".") })} />
+                {errors[i.id] && <p className="mt-1 text-xs text-red-700">{errors[i.id]}</p>}
               </div>
-              <div>
-                <span className="label">{t("appr_signature")}</span>
-                <p className="text-sm text-slate-600">{t("appr_esign_pending")}</p>
-              </div>
-            </div>
-          </section>
-        </>
-      )}
+            ))}
+          </div>
+        </fieldset>
+      ))}
 
       <div className="card grid gap-4 sm:grid-cols-2">
-        <div className={formType === "DAILY" ? "sm:col-span-2" : ""}>
-          <label className="label" htmlFor="comments">{t(formType === "DAILY" ? "extra_comments" : "comments")}</label>
+        <div>
+          <label className="label" htmlFor="comments">{t("comments")}</label>
           <textarea id="comments" className="input" rows={3} maxLength={5000} value={comments} onChange={(e) => setComments(e.target.value)} />
         </div>
-        {formType !== "DAILY" && (
-          <div>
-            <label className="label" htmlFor="challenges">{t("challenges")}</label>
-            <textarea id="challenges" className="input" rows={3} maxLength={5000} value={challenges} onChange={(e) => setChallenges(e.target.value)} />
-          </div>
-        )}
+        <div>
+          <label className="label" htmlFor="challenges">{t("challenges")}</label>
+          <textarea id="challenges" className="input" rows={3} maxLength={5000} value={challenges} onChange={(e) => setChallenges(e.target.value)} />
+        </div>
         <div className="sm:col-span-2">
           <label className="label" htmlFor="file">{t("attachment")}</label>
           <input id="file" type="file" accept="application/pdf,image/jpeg,image/png" className="text-sm"

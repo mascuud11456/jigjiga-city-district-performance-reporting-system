@@ -14,7 +14,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import CanApprove, IsLeadership, IsMayor, IsOfficer, IsSystemAdmin
 from apps.audit.service import log_event
-from apps.catalog.models import Frequency, Indicator, SystemSettings
+from apps.catalog.models import Frequency, SystemSettings
 from apps.common import storage
 from apps.common.dbctx import system_context
 from apps.common.ethcal import to_ethiopian
@@ -67,38 +67,6 @@ def receipt_payload(s: Submission):
 
 # --- Officer ------------------------------------------------------------------
 
-def day_targets(indicators, district_id, day, cfg):
-    """Target of each indicator for one day (the "Daily Target" column), or None."""
-    from apps.analytics.evaluation import resolve_target
-    from apps.catalog.models import Target
-    from apps.common import periods as P
-
-    with system_context():  # targets are configuration, read for the caller's own district only
-        targets = {(t.indicator_id, t.district_id, t.period_key): (t.value, t.per_day)
-                   for t in Target.objects.filter(district_id=district_id, indicator__in=indicators)}
-    period = P.period_for(day, P.DAY)
-    return {i.id: resolve_target(period, i, district_id, targets, cfg, day) for i in indicators}
-
-
-def sectors_payload(indicators, targets=None):
-    """Indicators grouped by sector, with each sector's layout for the report form."""
-    out = {}
-    for i in indicators:
-        sec = i.sector
-        if sec.code not in out:
-            out[sec.code] = {"code": sec.code, "name_so": sec.name_so, "name_am": sec.name_am,
-                             "name_en": sec.name_en, "layout": sec.layout, "layout_meta": sec.layout_meta or {},
-                             "indicators": []}
-        target = (targets or {}).get(i.id)
-        out[sec.code]["indicators"].append({
-            "id": i.id, "code": i.code, "name_so": i.name_so, "name_am": i.name_am, "name_en": i.name_en,
-            "unit": i.unit, "required": i.required, "min_value": i.min_value, "max_value": i.max_value,
-            "direction": i.direction, "row": i.layout_row, "col": i.layout_col,
-            "target": None if target is None else str(target),
-        })
-    return list(out.values())
-
-
 class FormView(APIView):
     """Indicators of a form (DAILY/WEEKLY/MONTHLY) for the officer's own district."""
 
@@ -110,27 +78,15 @@ class FormView(APIView):
             return Response({"detail": "Invalid form type"}, status=400)
         cfg = SystemSettings.load()
         today = timezone.now().astimezone(EAT).date()
-        try:
-            day = date.fromisoformat(request.query_params["date"]) if request.query_params.get("date") else today
-        except ValueError:
-            return Response({"detail": "Invalid date"}, status=400)
         slot = slot_for(form_type, today, cfg)
         current = Submission.objects.filter(district_id=request.user.district_id, form_type=form_type,
                                             slot_key=slot.key, is_current=True).first()
         indicators = service.form_indicators(form_type)
-        targets = day_targets(indicators, request.user.district_id, day, cfg) if form_type == Frequency.DAILY \
-            else {}
-        available = sorted(set(Indicator.objects.filter(is_active=True, sector__is_active=True)
-                               .values_list("frequency", flat=True)),
-                           key=lambda f: Frequency.values.index(f))
-        user = request.user
         return Response({
-            "form_type": form_type, "district": user.district.code, "today": today,
+            "form_type": form_type, "district": request.user.district.code, "today": today,
             "today_ethiopian": eth(today), "slot": slot.key, "deadline": slot.deadline,
             "already_submitted": bool(current), "receipt_no": current.receipt_no if current else None,
-            "backfill_days": cfg.backfill_days, "available_forms": available,
-            "prepared_by": user.get_full_name() or user.username,
-            "sectors": sectors_payload(indicators, targets),
+            "backfill_days": cfg.backfill_days,
             "indicators": [{
                 "id": i.id, "code": i.code, "sector": {"code": i.sector.code, "name_so": i.sector.name_so,
                                                        "name_am": i.sector.name_am, "name_en": i.sector.name_en},
@@ -168,7 +124,7 @@ class SubmitView(APIView):
                 request.user, form_type=form_type, report_date=report_date, raw_values=data.get("values") or {},
                 comments=str(data.get("comments", "")), challenges=str(data.get("challenges", "")),
                 client_uuid=data.get("client_uuid") or None, upload=request.FILES.get("attachment"),
-                request=request, raw_details=data.get("details"),
+                request=request,
             )
         except service.SubmissionError as exc:
             return _error(exc, request.user.language)
@@ -240,8 +196,7 @@ class CorrectionProposeView(APIView):
         try:
             corr = service.propose_correction(request.user, corr, request.data.get("values") or {},
                                               str(request.data.get("comments", "")),
-                                              str(request.data.get("challenges", "")), request,
-                                              raw_details=request.data.get("details"))
+                                              str(request.data.get("challenges", "")), request)
         except service.SubmissionError as exc:
             return _error(exc, request.user.language)
         return Response(correction_payload(corr))
@@ -250,16 +205,11 @@ class CorrectionProposeView(APIView):
 # --- Leadership -------------------------------------------------------------
 
 def submission_detail(s: Submission):
-    values = list(SubmissionValue.objects.filter(submission=s, report_date=s.report_date)
-                  .select_related("indicator", "indicator__sector").order_by("indicator__sector__order",
-                                                                             "indicator__order"))
-    indicators = [v.indicator for v in values]
-    targets = day_targets(indicators, s.district_id, s.report_date, SystemSettings.load()) \
-        if s.form_type == Frequency.DAILY else {}
+    values = (SubmissionValue.objects.filter(submission=s, report_date=s.report_date)
+              .select_related("indicator", "indicator__sector").order_by("indicator__sector__order",
+                                                                         "indicator__order"))
     return {
-        **receipt_payload(s), "comments": s.comments, "challenges": s.challenges, "details": s.details or {},
-        "district_name": {"so": s.district.name_so, "am": s.district.name_am, "en": s.district.name_en},
-        "sectors": sectors_payload(indicators, targets),
+        **receipt_payload(s), "comments": s.comments, "challenges": s.challenges,
         "submitted_by": s.submitted_by.get_full_name() or s.submitted_by.username,
         "values": [{"indicator_id": v.indicator_id, "code": v.indicator.code, "name_so": v.indicator.name_so,
                     "name_am": v.indicator.name_am, "name_en": v.indicator.name_en, "unit": v.indicator.unit,

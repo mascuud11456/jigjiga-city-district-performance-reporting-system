@@ -34,8 +34,6 @@ class Submission(models.Model):
     content_hash = models.CharField(max_length=64)
     comments = models.TextField(blank=True)
     challenges = models.TextField(blank=True)
-    # Structured parts of the daily report: {"remarks": {row: text}, "incidents": [...], "prepared_by": name}
-    details = models.JSONField(default=dict, blank=True)
     client_uuid = models.UUIDField(null=True, blank=True, unique=True)  # idempotent offline sync
     previous = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     superseded_at = models.DateTimeField(null=True, blank=True)
@@ -104,7 +102,6 @@ class CorrectionRequest(models.Model):
     proposed_values = models.JSONField(default=dict, blank=True)  # {indicator_id: "value"}
     proposed_comments = models.TextField(blank=True)
     proposed_challenges = models.TextField(blank=True)
-    proposed_details = models.JSONField(null=True, blank=True)  # None = keep the original's details
     proposed_at = models.DateTimeField(null=True)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     decided_at = models.DateTimeField(null=True)

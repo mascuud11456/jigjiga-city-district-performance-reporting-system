@@ -98,11 +98,6 @@ class Command(BaseCommand):
                                                                               "is_active": True})
                 districts.append(d)
             District.objects.exclude(number__in=[d.number for d in districts]).update(is_active=False)
-            if Sector.objects.filter(code="EMG").exists():  # official catalogue loaded: keep it as is
-                self.stdout.write(self.style.SUCCESS(f"Seeded {len(districts)} districts (official catalogue kept)."))
-                if opts["users"]:
-                    self._users(districts, opts.get("password"))
-                return
             sectors = {}
             for code, order, so, am, en in SECTORS:
                 sectors[code], _ = Sector.objects.update_or_create(code=code, defaults={

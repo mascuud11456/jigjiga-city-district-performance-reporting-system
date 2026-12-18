@@ -69,67 +69,6 @@ def parse_values(indicators, raw_values):
     return parsed
 
 
-INCIDENT_FIELDS = {"when": 40, "type": 120, "location": 200, "description": 1000, "action": 1000,
-                   "institution": 200, "status": 20}
-INCIDENT_STATUSES = {"OPEN", "IN_PROGRESS", "RESOLVED"}
-MAX_INCIDENTS = 50
-
-
-def remark_keys(indicators):
-    """Rows that may carry a remark: indicator codes (target tables) and row codes (matrix sectors)."""
-    keys = set()
-    for i in indicators:
-        layout = i.sector.layout
-        if layout == "TARGET_REMARKS":
-            keys.add(i.code)
-        elif layout == "MATRIX" and i.layout_row:
-            keys.add(f"{i.sector.code}:{i.layout_row}")
-    return keys
-
-
-def parse_details(indicators, raw):
-    """Validate the structured parts of a report. Unknown keys are dropped; text is trimmed and capped."""
-    if raw in (None, ""):
-        return {}
-    if not isinstance(raw, dict):
-        raise SubmissionError("validation", "Validation failed", {"details": "invalid"})
-    out, errors = {}, {}
-    allowed = remark_keys(indicators)
-    remarks = raw.get("remarks") or {}
-    if not isinstance(remarks, dict):
-        errors["remarks"] = "invalid"
-    else:
-        clean = {str(k): str(v).strip()[:500] for k, v in remarks.items()
-                 if str(k) in allowed and v is not None and str(v).strip()}
-        if clean:
-            out["remarks"] = dict(sorted(clean.items()))
-    incidents = raw.get("incidents") or []
-    if not isinstance(incidents, list) or len(incidents) > MAX_INCIDENTS:
-        errors["incidents"] = "invalid"
-    else:
-        rows = []
-        for n, row in enumerate(incidents):
-            if not isinstance(row, dict):
-                errors[f"incidents.{n}"] = "invalid"
-                continue
-            item = {f: str(row.get(f) or "").strip()[:limit] for f, limit in INCIDENT_FIELDS.items()}
-            if not any(v for f, v in item.items() if f != "status"):
-                continue  # blank row
-            if not item["type"]:
-                errors[f"incidents.{n}.type"] = "required"
-            if item["status"] not in INCIDENT_STATUSES:
-                item["status"] = "OPEN"
-            rows.append(item)
-        if rows:
-            out["incidents"] = rows
-    prepared = str(raw.get("prepared_by") or "").strip()[:120]
-    if prepared:
-        out["prepared_by"] = prepared
-    if errors:
-        raise SubmissionError("validation", "Validation failed", errors)
-    return out
-
-
 def outlier_flags(district_id, report_date, values, multiplier):
     """Flag values > multiplier x the district's average over the previous 3 months."""
     start = report_date - timedelta(days=90)
@@ -164,7 +103,7 @@ def next_receipt(district, report_date):
 
 
 def _create_submission(*, district, form_type, report_date, slot, values, flags, comments, challenges, user, now,
-                       is_late, version=1, previous=None, client_uuid=None, indicators, details=None):
+                       is_late, version=1, previous=None, client_uuid=None, indicators):
     receipt = next_receipt(district, report_date)
     required = [i for i in indicators if i.required]
     filled = sum(1 for i in required if values.get(i.id) is not None)
@@ -175,13 +114,11 @@ def _create_submission(*, district, form_type, report_date, slot, values, flags,
         "comments": comments, "challenges": challenges, "submitted_at": now.isoformat(),
         "submitted_by": user.username,
     }
-    if details:
-        payload["details"] = details  # left out when empty so older receipts still verify
     sub = Submission.objects.create(
         district=district, form_type=form_type, report_date=report_date, slot_key=slot.key, version=version,
         submitted_by=user, submitted_at=now, deadline_at=slot.deadline, is_late=is_late, receipt_no=receipt,
         content_hash=content_hash(payload), comments=comments, challenges=challenges, client_uuid=client_uuid,
-        previous=previous, required_expected=len(required), required_filled=filled, details=details or {},
+        previous=previous, required_expected=len(required), required_filled=filled,
     )
     SubmissionValue.objects.bulk_create([
         SubmissionValue(submission=sub, indicator_id=ind_id, district=district, report_date=report_date,
@@ -193,7 +130,7 @@ def _create_submission(*, district, form_type, report_date, slot, values, flags,
 
 @transaction.atomic
 def submit(user, *, form_type, report_date, raw_values, comments="", challenges="", client_uuid=None,
-           upload=None, now=None, request=None, raw_details=None):
+           upload=None, now=None, request=None):
     now = now or timezone.now()
     if not user.is_officer or not user.district_id:
         raise SubmissionError("forbidden", "Only district data officers can submit.", status=403)
@@ -219,7 +156,6 @@ def submit(user, *, form_type, report_date, raw_values, comments="", challenges=
     if not indicators:
         raise SubmissionError("validation", "No active indicators for this form.")
     values = parse_values(indicators, raw_values)
-    details = parse_details(indicators, raw_details)
     flags = outlier_flags(district.id, report_date, values, cfg.outlier_multiplier)
     is_late = now > slot.deadline
 
@@ -228,7 +164,7 @@ def submit(user, *, form_type, report_date, raw_values, comments="", challenges=
             sub = _create_submission(district=district, form_type=form_type, report_date=report_date, slot=slot,
                                      values=values, flags=flags, comments=comments.strip()[:5000],
                                      challenges=challenges.strip()[:5000], user=user, now=now, is_late=is_late,
-                                     client_uuid=client_uuid, indicators=indicators, details=details)
+                                     client_uuid=client_uuid, indicators=indicators)
     except IntegrityError as exc:
         raise SubmissionError("duplicate", "Already submitted for this period.", status=409) from exc
 
@@ -283,14 +219,12 @@ def reopen_correction(admin, corr, request=None):
 
 
 @transaction.atomic
-def propose_correction(user, corr, raw_values, comments="", challenges="", request=None, raw_details=None):
+def propose_correction(user, corr, raw_values, comments="", challenges="", request=None):
     if not user.is_officer or corr.district_id != user.district_id:
         raise SubmissionError("forbidden", "Not allowed.", status=403)
     if corr.status != CorrectionStatus.REOPENED:
         raise SubmissionError("state", "The administrator must reopen the request first.", status=409)
-    indicators = form_indicators(corr.submission.form_type)
-    values = parse_values(indicators, raw_values)
-    corr.proposed_details = None if raw_details is None else parse_details(indicators, raw_details)
+    values = parse_values(form_indicators(corr.submission.form_type), raw_values)
     corr.proposed_values = {str(k): (str(v) if v is not None else None) for k, v in values.items()}
     corr.proposed_comments, corr.proposed_challenges = comments.strip()[:5000], challenges.strip()[:5000]
     corr.status, corr.proposed_at = CorrectionStatus.PENDING_APPROVAL, timezone.now()
@@ -331,7 +265,6 @@ def decide_correction(approver, corr, approve: bool, note="", request=None):
             comments=corr.proposed_comments or old.comments, challenges=corr.proposed_challenges or old.challenges,
             user=corr.requested_by, now=now, is_late=old.is_late,  # timeliness follows the original submission
             version=old.version + 1, previous=old, indicators=indicators,
-            details=old.details if corr.proposed_details is None else corr.proposed_details,
         )
     corr.status, corr.new_submission = CorrectionStatus.APPROVED, new
     corr.save()

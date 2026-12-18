@@ -30,20 +30,10 @@ class District(Lang3):
         ordering = ["number"]
 
 
-class SectorLayout(models.TextChoices):
-    LIST = "LIST", "Plain list of indicators"
-    TARGET_TOTAL = "TARGET_TOTAL", "Table: target, actual, variance, %, with a total row"
-    TARGET_REMARKS = "TARGET_REMARKS", "Table: target, actual, remarks"
-    MATRIX = "MATRIX", "Grid: rows x columns (see layout_meta), with remarks and a total row"
-
-
 class Sector(Lang3):
     code = models.CharField(max_length=32, unique=True)
     order = models.PositiveSmallIntegerField(default=0)
     is_active = models.BooleanField(default=True)
-    layout = models.CharField(max_length=16, choices=SectorLayout.choices, default=SectorLayout.LIST)
-    # MATRIX: {"rows": [{"code", "so", "am", "en"}], "columns": [{"code", "so", "am", "en"}]}
-    layout_meta = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["order", "code"]
@@ -80,8 +70,6 @@ class Indicator(Lang3):
     max_value = models.DecimalField(max_digits=18, decimal_places=4, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     order = models.PositiveSmallIntegerField(default=0)
-    layout_row = models.CharField(max_length=32, blank=True)  # MATRIX sectors: row code
-    layout_col = models.CharField(max_length=32, blank=True)  # MATRIX sectors: column code
 
     class Meta:
         ordering = ["sector__order", "order", "code"]
@@ -101,9 +89,6 @@ class Target(models.Model):
     period_type = models.CharField(max_length=8)
     period_key = models.CharField(max_length=16)
     value = models.DecimalField(max_digits=18, decimal_places=4)
-    # True: `value` is a target per working day (the "Daily Target" of the paper form); the
-    # target of any period is then value x working days. False: `value` is for the whole period.
-    per_day = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["indicator", "district", "period_key"], name="uniq_target")]

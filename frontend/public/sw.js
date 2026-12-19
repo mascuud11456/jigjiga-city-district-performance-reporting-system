@@ -3,8 +3,8 @@
  * officer's form opens without a connection. API responses are NEVER cached
  * (submitted data is confidential); offline drafts live encrypted in IndexedDB.
  */
-const CACHE = "jca-shell-v1";
-const SHELL = ["/", "/submit", "/receipts", "/login", "/manifest.webmanifest", "/icon.svg"];
+const CACHE = "jca-shell-v2";
+const SHELL = ["/", "/submit", "/receipts", "/login", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

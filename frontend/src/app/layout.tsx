@@ -11,7 +11,9 @@ export const metadata: Metadata = {
   title: "JCA-DPRS – Maamulka Magaalada Jigjiga",
   description: "District Performance Reporting System – Jigjiga City Administration",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg" },
+  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }],
+    apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "JCA-DPRS", statusBarStyle: "default" },
 };
 export const viewport: Viewport = { themeColor: "#0e3d7e", width: "device-width", initialScale: 1 };
 

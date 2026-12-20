@@ -61,7 +61,8 @@ export default function LoginPage() {
   return (
     <div className="mx-auto mt-10 max-w-md">
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-3 grid h-16 w-16 place-items-center rounded-full border-4 border-brand-700 font-bold text-brand-700">JCA</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logo.png" alt="Maamulka Magaalada Jigjiga" width={120} height={120} className="mx-auto mb-4 h-28 w-28 drop-shadow-md" />
         <h1 className="text-xl">{t("office")}</h1>
         <p className="text-sm text-slate-600">{t("app_name")}</p>
       </div>

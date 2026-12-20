@@ -97,7 +97,8 @@ function Nav() {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-4 py-3">
         <Link href={isLeader(user) ? "/dashboard" : "/submit"} className="mr-4 flex items-center gap-2">
-          <span className="grid h-9 w-9 place-items-center rounded-full border-2 border-brand-700 text-xs font-bold text-brand-700">JCA</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="" width={44} height={44} className="h-11 w-11 drop-shadow-sm" />
           <span className="leading-tight">
             <span className="block text-sm font-semibold text-brand-900">{t("office")}</span>
             <span className="block text-xs text-slate-500">DPRS</span>

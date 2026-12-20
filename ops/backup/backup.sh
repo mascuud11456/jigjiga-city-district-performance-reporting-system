@@ -12,7 +12,7 @@
 #               BACKUP_DIR, BACKUP_PASSPHRASE_FILE (mode 600)
 # Optional env: OFFSITE_REMOTE (rclone remote:path, e.g. offsite:jca-dprs-backups),
 #               OBJECTS_DIR (application file storage, already AES-256-GCM encrypted)
-set -euo pipefail
+set -Eeuo pipefail   # -E: the ERR trap also fires inside functions, so every failure is logged
 umask 077
 
 MODE="${1:?usage: backup.sh daily|weekly|monthly|logical}"
